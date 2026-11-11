@@ -581,8 +581,26 @@
             <div class="control-group">
                 <label class="control-label" for="sce-device-format">{{ _('Format') }}</label>
                 <div class="controls">
+                    <!-- ko ifnot: showValues -->
                     <input type="text" id="sce-device-format" class="input-block-level sce-mono" data-bind="textInput: format" placeholder="{{ _('e.g. {value:.1f}%%')|edq }}">
+                    <!-- /ko -->
+                    <!-- ko if: showValues -->
+                    <input type="text" id="sce-device-format" class="input-block-level sce-mono" data-bind="textInput: format" placeholder="{{ _('e.g. {progress:.0f}%%')|edq }}">
+                    <!-- /ko -->
+                    <!-- ko ifnot: showValues -->
                     <span class="help-block">{{ _("Optional. Uses Python's format syntax with {value}, e.g. {value:.1f}%% or ${value:,.2f}. A printer temperature readout also takes {actual} and {target}, e.g. {actual:.0f}/{target:.0f} °C.") }} <a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
+                    <!-- /ko -->
+                    <!-- ko if: showValues -->
+                    <span class="help-block">{{ _("Optional. Uses Python's format syntax. Pick a name from the list below to insert it, or type it in braces, e.g. {progress:.0f}%% or {temp_bed:.0f}/{temp_bed_target:.0f} °C.") }} <a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
+                    <!-- the preview sits right under the Format box, so it stays in view while the list scrolls -->
+                    <div class="sce-format-preview" data-bind="text: previewLine, css: {'sce-format-error': previewError}"></div>
+                    <div class="sce-values" data-bind="foreach: valueRows">
+                        <button type="button" class="sce-value-row" data-bind="click: $parent.insertValue">
+                            <span class="sce-value-name" data-bind="text: '{' + name + '}'"></span>
+                            <span class="sce-value-now" data-bind="text: now"></span>
+                        </button>
+                    </div>
+                    <!-- /ko -->
                 </div>
             </div>
             <!-- /ko -->

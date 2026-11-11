@@ -78,15 +78,32 @@ format syntax with `{value}`, for example `{value:.1f}%`. The Format field links
 syntax. If the pattern cannot be used, the first line is shown as it is. A selector matches the whole output
 against its choices.
 
-The printer's own reads answer bare numbers, so the Format decides how they look:
+The printer's reads answer named values (`printer: values`), and the Format picks them by name, for example
+`{progress:.0f}% · {time_left} left`. The editor lists the names under the Format box with their readings now;
+a click inserts one at the caret.
 
-- **Job progress** (`printer: progress`) is the percent done, such as `41.2`. The preset's Format is
-  `{value:.0f}%`. With no job it is blank.
-- **A temperature** (`printer: temperature` with an `item`) is one item of OctoPrint's temperatures, by its name:
-  `tool0`, `bed`, `chamber`, or any item a plugin adds. Its Format can name `{actual}` and `{target}`, for
-  example `{actual:.0f}/{target:.0f} °C`; `{value}` is the actual. An item with no target leaves a Format that
-  names `{target}` unapplied and shows the actual. With `field: actual` or `field: target` in `config.yaml` the
-  read is that one number, for `{value}`. An item the printer does not report is blank.
+| Name | Value |
+|------|-------|
+| `state` | the printer state, such as `Printing` |
+| `progress` | the job's percent done, a number such as `41.2` |
+| `time_left` | the time left on the job, such as `14 min` |
+| `time_elapsed` | the time the job has run, such as `1 h 05 min` |
+| `file` | the job's file name |
+| `z` | the current height, a number |
+| `temp_<item>` | the actual temperature of one of OctoPrint's temperature items |
+| `temp_<item>_target` | the target temperature of that item |
+
+- A value the printer does not report shows a dash (`–`), and a number format does not change the dash:
+  `{progress:.0f}%` with no job shows `–%`.
+- Durations read as `59 s`, `14 min`, or `1 h 05 min`.
+- A temperature name is `temp_` and the item name with every character other than a letter, digit or underscore
+  turned into `_`: `my-sensor` is `temp_my_sensor`. When two items would share a name, the later one gets `_2`,
+  `_3` and so on, so that `temp_<item>_target` never collides with another name.
+- A Format that names anything else is refused: a name not in the list, `{value}`, a conversion such as `!r`, or
+  a number format on a text value. The editor shows `Cannot use` with the field as written.
+
+The item names are OctoPrint's: `tool0`, `bed`, `chamber`, or any item a plugin adds. The list also names each
+heater the printer profile has, so a heater the printer reports nothing for shows a dash.
 
 The presets offer one temperature readout per item: the tools, bed and chamber the printer profile has, then
 every other item the printer reports at that moment.
@@ -226,7 +243,7 @@ Converted system commands: 4 commands, 2 duplicates removed ['restart'], 1 resto
 
 ## Upgrading to 2.1
 
-The plugin's settings have a version number, now 10. On the first start after upgrading, OctoPrint runs one step
+The plugin's settings have a version number, now 11. On the first start after upgrading, OctoPrint runs one step
 for each version the saved settings are behind. Each step changes only what its name says, and each one writes a
 line to `octoprint.log` when it changes something:
 
@@ -238,9 +255,13 @@ line to `octoprint.log` when it changes something:
   green for On, red for Off.
 - **MQTT publish commands** are saved as non-retained.
 - **Job progress controls** with no Format get `{value:.0f}%`, which used to be built in.
+- **Printer readouts** (job progress and temperatures) move to the named printer values. A Format that names
+  `{value}`, `{actual}` or `{target}` is rewritten to the matching name, such as `{progress:.0f}%` or
+  `{temp_bed:.0f}/{temp_bed_target:.0f} °C`; a control with no Format gets its value's name, such as `{progress}`.
+  A control whose Format names anything else is left as it is.
 
-The Printer preset no longer shows a line of temperatures. A Printer control saved with that line keeps it. For
-new ones, add the temperature readouts from the presets.
+A Printer control saved with 2.1's joined line of temperatures keeps it. The Printer preset now shows the hotend
+and the bed by name, and the Printer value preset is a starting point for a readout of any other name.
 
 ## Requirements
 

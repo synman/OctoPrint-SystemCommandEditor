@@ -15,6 +15,7 @@ from octoprint_systemcommandeditor.adapters import (
     is_mqtt_read,
     is_plugin_run,
     is_run_spec,
+    printer_values,
     read_builtin,
     read_outcome,
     run_builtin,
@@ -497,6 +498,46 @@ def test_read_progress_is_the_bare_completion_for_the_format_to_shape():
 def test_read_progress_is_empty_when_there_is_no_job():
     assert read_builtin({"printer": "progress"}, Printer(data={"progress": {"completion": None}})) == ("", None)
     assert read_builtin({"printer": "progress"}, Printer(data={})) == ("", None)
+
+
+def test_printer_values_answer_every_value_by_its_name_with_temperatures_after_the_job():
+    printer = Printer(
+        state="Printing",
+        data={"progress": {"completion": 41.2, "printTimeLeft": 885, "printTime": 3900},
+              "job": {"file": {"name": "cube.gcode"}}, "currentZ": 12.0},
+        temperatures={"my-sensor": {"actual": 21.5, "target": None}, "bed": {"actual": 41.4, "target": 60}},
+    )
+    assert printer_values(printer) == {
+        "state": "Printing", "progress": 41.2, "time_left": "14 min", "time_elapsed": "1 h 05 min",
+        "file": "cube.gcode", "z": 12.0,
+        "temp_bed": 41.4, "temp_bed_target": 60, "temp_my_sensor": 21.5, "temp_my_sensor_target": None,
+    }
+
+
+def test_printer_values_name_the_temperatures_in_sorted_item_order_after_the_job_values():
+    printer = Printer(temperatures={"my-sensor": {"actual": 21.5, "target": None}, "bed": {"actual": 41.4, "target": 60}})
+    assert list(printer_values(printer)) == [
+        "state", "progress", "time_left", "time_elapsed", "file", "z",
+        "temp_bed", "temp_bed_target", "temp_my_sensor", "temp_my_sensor_target",
+    ]
+
+
+def test_printer_values_add_the_named_items_and_take_one_token_map_over_them_all():
+    # "chamber" is a heater the printer reports nothing for; "chamber_target" sorts after it and takes "_2"
+    values = printer_values(Printer(temperatures={"chamber_target": {"actual": 20, "target": None}}), ["chamber"])
+    assert values["temp_chamber"] is None and values["temp_chamber_target"] is None
+    assert values["temp_chamber_target_2"] == 20
+
+
+def test_printer_values_are_none_where_the_printer_reports_nothing():
+    values = printer_values(Printer(state="Idle", data={}, temperatures={}))
+    assert values == {"state": "Idle", "progress": None, "time_left": None, "time_elapsed": None,
+                      "file": None, "z": None}
+
+
+def test_read_values_answers_the_json_of_every_value():
+    text, error = read_builtin({"printer": "values"}, Printer(state="Idle", data={}, temperatures={}))
+    assert error is None and json.loads(text)["state"] == "Idle"
 
 
 def test_read_names_an_unknown_read_and_never_raises():

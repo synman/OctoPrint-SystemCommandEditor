@@ -638,11 +638,12 @@ def octoprint_by_id():
     return {preset["preset"]: preset for preset in group["presets"]}
 
 
-def test_octoprint_group_is_one_group_named_octoprint_with_five_presets_in_order():
+def test_octoprint_group_is_one_group_named_octoprint_with_six_presets_in_order():
     group = octoprint_presets()
     assert group["plugin"] == "octoprint" and group["name"] == "OctoPrint"
     assert [preset["preset"] for preset in group["presets"]] == [
-        "octoprint:connection", "octoprint:job", "octoprint:printer", "octoprint:gcode", "octoprint:event",
+        "octoprint:connection", "octoprint:job", "octoprint:printer", "octoprint:value",
+        "octoprint:gcode", "octoprint:event",
     ]
 
 
@@ -662,10 +663,10 @@ def test_octoprint_connection_is_a_state_switch_with_connect_and_disconnect():
     ]
 
 
-def test_octoprint_job_reads_progress_and_runs_pause_resume_and_a_confirmed_cancel():
+def test_octoprint_job_reads_the_values_and_runs_pause_resume_and_a_confirmed_cancel():
     preset = octoprint_by_id()["octoprint:job"]
     assert preset["control"] == {"type": "action", "name": "Current job", "icon": "fa-solid fa-hourglass-half",
-                                 "read": {"printer": "progress"}, "format": "{value:.0f}%"}
+                                 "read": {"printer": "values"}, "format": "{progress:.0f}% · {time_left} left"}
     assert preset["commands"] == [
         {"name": "Pause", "run": {"printer": "pause"}, "role": "run", "icon": "fa-solid fa-pause",
          "when": {"mode": "only", "states": ["printing"], "effect": "disable"}},
@@ -677,9 +678,11 @@ def test_octoprint_job_reads_progress_and_runs_pause_resume_and_a_confirmed_canc
     ]
 
 
-def test_octoprint_printer_has_no_read_and_confirms_only_the_emergency_stop():
+def test_octoprint_printer_reads_the_values_and_confirms_only_the_emergency_stop():
     preset = octoprint_by_id()["octoprint:printer"]
-    assert "read" not in preset["control"]
+    assert preset["control"]["read"] == {"printer": "values"}
+    assert preset["control"]["format"] == (
+        "{temp_tool0:.0f}/{temp_tool0_target:.0f} °C · Bed {temp_bed:.0f}/{temp_bed_target:.0f} °C")
     assert [command["name"] for command in preset["commands"]] == ["Home", "Cool down", "Emergency stop"]
     assert preset["commands"][2] == {
         "name": "Emergency stop", "run": {"printer": "emergency_stop"}, "role": "run", "icon": "fa-solid fa-hand",
@@ -729,7 +732,8 @@ def test_octoprint_snapshot_preset_is_a_command_only_link_with_its_url_and_comes
                       "icon": "fa-solid fa-camera"}],
     }
     assert [p["preset"] for p in group["presets"][:-1]] == [
-        "octoprint:connection", "octoprint:job", "octoprint:printer", "octoprint:gcode", "octoprint:event",
+        "octoprint:connection", "octoprint:job", "octoprint:printer", "octoprint:value",
+        "octoprint:gcode", "octoprint:event",
     ]
 
 
@@ -1051,6 +1055,7 @@ def test_every_plugin_and_octoprint_control_and_command_has_its_table_icon():
             "fa-solid fa-pause", "fa-solid fa-play", "fa-solid fa-stop"]),
         "octoprint:printer": ("fa-solid fa-temperature-half", [
             "fa-solid fa-house", "fa-solid fa-snowflake", "fa-solid fa-hand"]),
+        "octoprint:value": ("fa-solid fa-print", []),
         "octoprint:gcode": ("fa-solid fa-terminal", ["fa-solid fa-paper-plane"]),
         "octoprint:event": ("fa-solid fa-bullhorn", ["fa-solid fa-bullhorn"]),
         "octoprint:snapshot": (None, ["fa-solid fa-camera"]),
@@ -1228,10 +1233,35 @@ def test_octoprint_presets_offer_one_temperature_readout_per_item_after_the_prin
     assert by_id["octoprint:temperature:bed"] == {
         "preset": "octoprint:temperature:bed", "name": "Bed", "commands": [],
         "control": {"type": "readout", "name": "Bed", "icon": "fa-solid fa-temperature-half",
-                    "read": {"printer": "temperature", "item": "bed"}, "format": "{actual:.0f}/{target:.0f} °C"}}
+                    "read": {"printer": "values"}, "format": "{temp_bed:.0f}/{temp_bed_target:.0f} °C"}}
     assert by_id["octoprint:temperature:tool0"]["name"] == "Tool 0"
     humidity = by_id["octoprint:temperature:humidity"]["control"]
-    assert humidity["name"] == "Humidity" and humidity["format"] == "{value:.1f}"
+    assert humidity["name"] == "Humidity" and humidity["format"] == "{temp_humidity:.1f}"
+
+
+def test_printer_value_preset_shows_the_state_after_the_temperatures():
+    group = octoprint_presets(heaters=[("bed", True), ("humidity", False)])
+    keys = [preset["preset"] for preset in group["presets"]]
+    at = keys.index("octoprint:temperature:bed")
+    assert keys[at:at + 3] == ["octoprint:temperature:bed", "octoprint:temperature:humidity", "octoprint:value"]
+    assert octoprint_by_id()["octoprint:value"] == {
+        "preset": "octoprint:value", "name": "Printer value", "commands": [],
+        "control": {"type": "readout", "name": "Printer value", "icon": "fa-solid fa-print",
+                    "read": {"printer": "values"}, "format": "{state}"}}
+
+
+def test_temperature_presets_take_their_tokens_from_one_map_so_colliding_names_stay_apart():
+    group = octoprint_presets(heaters=[("bed_target", False), ("bed", True)])
+    by_id = {preset["preset"]: preset for preset in group["presets"]}
+    assert by_id["octoprint:temperature:bed"]["control"]["format"] == "{temp_bed:.0f}/{temp_bed_target:.0f} °C"
+    assert by_id["octoprint:temperature:bed_target"]["control"]["format"] == "{temp_bed_target_2:.1f}"
+
+
+def test_temperature_preset_without_a_token_takes_the_items_own_token():
+    from octoprint_systemcommandeditor.presets import temperature_preset
+    assert temperature_preset("my-sensor", False)["control"]["format"] == "{temp_my_sensor:.1f}"
+    assert temperature_preset("my-sensor", True)["control"]["format"] == (
+        "{temp_my_sensor:.0f}/{temp_my_sensor_target:.0f} °C")
 
 
 def test_octoprint_presets_without_heaters_offer_no_temperature_readout():
@@ -1240,11 +1270,11 @@ def test_octoprint_presets_without_heaters_offer_no_temperature_readout():
 
 def test_add_plugin_preset_copies_the_controls_format():
     devices, _actions = add_plugin_preset(octoprint_by_id()["octoprint:job"], [], [])
-    assert devices[-1]["format"] == "{value:.0f}%"
+    assert devices[-1]["format"] == "{progress:.0f}% · {time_left} left"
     group = octoprint_presets(heaters=[("bed", True)])
     bed = next(p for p in group["presets"] if p["preset"] == "octoprint:temperature:bed")
     devices, actions = add_plugin_preset(bed, [], [])
-    assert devices[-1]["format"] == "{actual:.0f}/{target:.0f} °C" and devices[-1]["read"]["item"] == "bed"
+    assert devices[-1]["format"] == "{temp_bed:.0f}/{temp_bed_target:.0f} °C" and devices[-1]["read"] == {"printer": "values"}
 
 
 def test_add_plugin_preset_places_a_readout_in_the_plugin_section():

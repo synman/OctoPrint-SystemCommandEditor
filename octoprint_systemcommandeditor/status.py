@@ -48,6 +48,9 @@ def evaluate(device, choice_values, exit_code, output, error):
         value = output.strip()
         return value if value in choice_values else "unknown"
     if kind in ("readout", "action"):
+        read = device.get("read")
+        if isinstance(read, dict) and read.get("printer") == "values":
+            return _values_text(device, output)
         first = (output.splitlines() or [""])[0]
         named = _temperature_pair(device, first)
         if named is not None:
@@ -107,6 +110,103 @@ def format_value(pattern, text, named=None):
         return pattern.format(**values)
     except (ValueError, TypeError, KeyError, IndexError, OverflowError):
         return text
+
+
+# what a readout shows where its value is unknown: a dash, which the format's number spec does not change
+DASH = "–"
+
+
+def time_text(seconds):
+    # a duration as the printer values name it: seconds under a minute, minutes under an hour, then hours and minutes
+    if seconds is None:
+        return None
+    s = int(seconds)
+    if s < 60:
+        return "{} s".format(s)
+    if s < 3600:
+        return "{} min".format(s // 60)
+    return "{} h {:02d} min".format(s // 3600, s % 3600 // 60)
+
+
+def temp_token(item):
+    # the part of a temperature's value name that OctoPrint's item name leaves: any character but a letter, digit or _
+    return re.sub(r"[^A-Za-z0-9_]", "_", item)
+
+
+def temp_tokens(items):
+    # each item's token, made unique so that neither the token nor token + "_target" is one already taken
+    used = set()
+    tokens = {}
+    for item in sorted(items):
+        base = temp_token(item)
+        token, n = base, 2
+        while token in used or token + "_target" in used:
+            token = "{}_{}".format(base, n)
+            n += 1
+        used.update((token, token + "_target"))
+        tokens[item] = token
+    return tokens
+
+
+def _field_as_written(name, spec, conversion):
+    return "{" + name + ("!" + conversion if conversion else "") + (":" + spec if spec else "") + "}"
+
+
+def _value_field(name, spec, conversion, values):
+    # one field's text, or None when the field is refused. A name that is not plain, a conversion, and a field inside
+    # the spec are refused whatever the value; so is a text value with a number spec. {value} is refused as an unknown
+    # name, since no printer value is called that.
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or conversion or "{" in spec:
+        return None
+    if name in values:
+        value = values[name]
+    elif name.startswith("temp_"):
+        # a temperature the printer does not report yet is a name with no value, not a mistake
+        value = None
+    else:
+        return None
+    if value is None:
+        return DASH
+    if isinstance(value, str):
+        return None if spec else value
+    if spec and spec[-1] in FORMAT_INT_TYPES and isinstance(value, float) and value.is_integer():
+        value = int(value)
+    try:
+        return format(value, spec)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def format_values(pattern, values):
+    # A control's format over the printer values, by name: returns ``(text, error)``. A refused field gives ``""`` and
+    # the field as written, so the editor can show what it refused. Never raises.
+    try:
+        parts = list(string.Formatter().parse(pattern))
+    except ValueError:
+        start = pattern.rfind("{")
+        return "", pattern[start:] if start >= 0 else pattern
+    out = []
+    for literal, name, spec, conversion in parts:
+        out.append(literal)
+        if name is None:
+            continue
+        text = _value_field(name, spec, conversion, values)
+        if text is None:
+            return "", _field_as_written(name, spec, conversion)
+        out.append(text)
+    return "".join(out), None
+
+
+def _values_text(device, output):
+    # a values read answers one JSON object of every value; the control's format picks from it by name
+    try:
+        values = json.loads((output.splitlines() or [""])[0])
+    except ValueError:
+        return ""
+    fmt = device.get("format")
+    if not isinstance(values, dict) or not isinstance(fmt, str) or not fmt:
+        return ""
+    return format_values(fmt, values)[0]
 
 
 def _switch(device, exit_code, output):

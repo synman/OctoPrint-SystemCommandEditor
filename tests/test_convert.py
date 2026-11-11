@@ -179,3 +179,76 @@ def test_progress_format_keeps_a_format_already_set_and_leaves_other_configs_unt
     fixed, changed = progress_format(other)
     assert changed is False and fixed is other
     assert progress_format(None) == (None, False)
+
+
+printer_values_formats = convert_module.printer_values_formats
+# the token a temperature item takes in a name: the same rule as status.temp_token, for the one case used here
+token_of = lambda item: item.replace("-", "_")  # noqa: E731
+VALUES = {"printer": "values"}
+
+
+def readout(read, fmt=None):
+    device = {"id": "d", "type": "readout", "read": read}
+    if fmt is not None:
+        device["format"] = fmt
+    return device
+
+
+CHANGED_ROWS = [
+    ({"printer": "temperature", "item": "bed"}, "{actual:.0f}/{target:.0f} °C", VALUES,
+     "{temp_bed:.0f}/{temp_bed_target:.0f} °C"),
+    ({"printer": "temperature", "item": "bed"}, "{value:.1f}", VALUES, "{temp_bed:.1f}"),
+    ({"printer": "temperature", "item": "bed"}, None, VALUES, "{temp_bed}"),
+    ({"printer": "temperature", "item": "bed", "field": "target"}, "{value:.0f} °C", VALUES, "{temp_bed_target:.0f} °C"),
+    ({"printer": "temperature", "item": "bed", "field": "target"}, None, VALUES, "{temp_bed_target}"),
+    ({"printer": "temperature", "item": "my-sensor"}, "{actual}", VALUES, "{temp_my_sensor}"),
+    ({"printer": "progress"}, "{value:.0f}%", VALUES, "{progress:.0f}%"),
+    ({"printer": "progress"}, None, VALUES, "{progress}"),
+    ({"printer": "temperature", "item": "bed", "live": True}, "{value}", {"printer": "values", "live": True},
+     "{temp_bed}"),
+    # literal braces, doubled, come out doubled; the text around the fields is kept exactly
+    ({"printer": "temperature", "item": "bed"}, "{{x}} {actual:.0f} }}", VALUES, "{{x}} {temp_bed:.0f} }}"),
+]
+
+UNCHANGED_ROWS = [
+    ({"printer": "temperature", "item": "bed"}, "{nope}"),
+    ({"printer": "temperature", "item": "bed"}, "{actual"),
+    ({"printer": "temperature", "item": "bed", "field": "target"}, "{actual}"),
+    ({"printer": "temperature"}, "{value}"),
+    ({"printer": "state"}, "{value}"),
+    ({"printer": "temperatures"}, "{value}"),
+    ({"mqtt": "home/sensor/state"}, "{value}"),
+    # a field the printer read does not have leaves the control; so does a Format the new read would refuse
+    ({"printer": "temperature", "item": "bed", "field": "offset"}, "{value}"),
+    ({"printer": "temperature", "item": "bed"}, "{actual!r}"),
+    ({"printer": "temperature", "item": "bed"}, "{value:x}"),
+    ({"printer": "temperature", "item": "bed"}, "{value:d}"),
+    ({"printer": "temperature", "item": "bed"}, "{value:{x}}"),
+    ({"printer": "progress"}, "{value!s}%"),
+]
+
+
+def test_printer_values_formats_rewrites_each_saved_temperature_and_progress_read():
+    for read, fmt, new_read, new_format in CHANGED_ROWS:
+        fixed, changed = printer_values_formats([readout(read, fmt)], token_of)
+        assert changed is True, read
+        assert fixed == [readout(new_read, new_format)], (read, fmt)
+
+
+def test_printer_values_formats_leaves_every_other_control_as_it_was():
+    for read, fmt in UNCHANGED_ROWS:
+        device = readout(read, fmt)
+        fixed, changed = printer_values_formats([device], token_of)
+        assert changed is False and fixed[0] is device, (read, fmt)
+
+
+def test_printer_values_formats_returns_the_same_config_when_nothing_changes():
+    devices = [readout({"printer": "state"}, "{value}")]
+    assert printer_values_formats(devices, token_of) == (devices, False)
+    assert printer_values_formats(None, token_of) == (None, False)
+
+
+def test_printer_values_formats_does_not_modify_its_input():
+    device = readout({"printer": "progress"}, "{value:.0f}%")
+    printer_values_formats([device], token_of)
+    assert device == readout({"printer": "progress"}, "{value:.0f}%")

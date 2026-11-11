@@ -8,6 +8,8 @@ upgrade the two lists are merged into ``system.actions`` once and the copy is dr
 Kept free of OctoPrint imports so it can be tested on its own.
 """
 
+import string
+
 DIVIDER = "divider"
 
 # keys OctoPrint itself reads from a system action, plus the ones this plugin adds
@@ -231,6 +233,97 @@ def progress_format(devices):
             device = dict(device, format=PROGRESS_FORMAT)
             changed = True
         fixed.append(device)
+    return (fixed, True) if changed else (devices, False)
+
+
+def _values_read(device, token_of):
+    # the new read, and the names its format uses for the saved read's value, actual and target; None when not mapped
+    read = device.get("read")
+    if not isinstance(read, dict):
+        return None
+    if read.get("printer") == "progress":
+        names = {"value": "progress"}
+    elif read.get("printer") == "temperature" and isinstance(read.get("item"), str):
+        token = token_of(read["item"])
+        field = read.get("field")
+        if field is None:
+            names = {"value": "temp_" + token, "actual": "temp_" + token, "target": "temp_" + token + "_target"}
+        elif field in ("actual", "target"):
+            names = {"value": "temp_" + token + ("_target" if field == "target" else "")}
+        else:
+            return None
+    else:
+        return None
+    new_read = {"printer": "values"}
+    new_read.update((key, value) for key, value in read.items() if key not in ("printer", "item", "field"))
+    return new_read, names
+
+
+def _refused_field(conversion, spec):
+    # the ways the new read's format refuses a number field: a conversion, or a spec the number cannot take. A spec
+    # with a field inside it is one of the latter, since its closing brace is not a valid spec character. A number that
+    # is not a whole number takes every spec the number ones can, so it is the probe.
+    if conversion:
+        return True
+    try:
+        format(0.5, spec)
+    except (ValueError, TypeError):
+        return True
+    return False
+
+
+def _rename_fields(pattern, names):
+    # the pattern with each field's name taken through ``names``, the text around the fields kept; None if one has no
+    # name or the new read would refuse it, so the control stays on its old read and format
+    try:
+        parts = list(string.Formatter().parse(pattern))
+    except ValueError:
+        return None
+    out = []
+    for literal, name, spec, conversion in parts:
+        out.append(literal.replace("{", "{{").replace("}", "}}"))
+        if name is None:
+            continue
+        if name not in names or _refused_field(conversion, spec or ""):
+            return None
+        out.append("{" + names[name] + (":" + spec if spec else "") + "}")
+    return "".join(out)
+
+
+def _values_device(device, token_of):
+    mapped = _values_read(device, token_of)
+    if mapped is None:
+        return None
+    read, names = mapped
+    fmt = device.get("format")
+    if not fmt:
+        new_format = "{" + names["value"] + "}"
+    elif isinstance(fmt, str):
+        new_format = _rename_fields(fmt, names)
+        if new_format is None:
+            return None
+    else:
+        return None
+    return dict(device, read=read, format=new_format)
+
+
+def printer_values_formats(devices, token_of):
+    """Settings v11: the printer readouts move to the named values of one ``{"printer": "values"}`` read.
+
+    A temperature read (with its ``item``, and ``field`` if set) and a progress read become the values read, and each
+    format's ``{value}``, ``{actual}`` and ``{target}`` take the value's name (``token_of`` is ``status.temp_token``).
+    A format that names anything else, or does not parse, leaves its control as it was. Returns ``(devices, changed)``.
+    The inputs are not modified, and a config with no such control is returned untouched.
+    """
+    fixed = []
+    changed = False
+    for device in devices or []:
+        new = _values_device(device, token_of) if isinstance(device, dict) else None
+        if new is None:
+            fixed.append(device)
+        else:
+            fixed.append(new)
+            changed = True
     return (fixed, True) if changed else (devices, False)
 
 

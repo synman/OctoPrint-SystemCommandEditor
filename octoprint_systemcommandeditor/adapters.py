@@ -21,6 +21,8 @@ import threading
 
 import flask
 
+from .status import temp_tokens, time_text
+
 PLUGIN_KINDS = ("helper", "api", "method")
 
 
@@ -367,12 +369,44 @@ def _temperature_text(temperatures, item, field):
     return json.dumps({"actual": reading["actual"], "target": reading.get("target")})
 
 
-def read_builtin(spec, printer):
-    """Run one built-in read live. Returns ``(text, error)``; it never raises."""
+def printer_values(printer, items=()):
+    """Every printer value at once, each under the name a control's format uses (see status.format_values).
+
+    The temperature names cover the items the printer reports and the ``items`` the caller adds (the profile's heaters),
+    in sorted item order after the job values, so every caller names an item the same way. A value the printer does
+    not report is None: ``temp_<token>`` is the actual and ``temp_<token>_target`` the target.
+    """
+    data = printer.get_current_data() or {}
+    progress = data.get("progress") or {}
+    file_name = ((data.get("job") or {}).get("file") or {}).get("name")
+    values = {
+        "state": printer.get_state_string(),
+        "progress": progress.get("completion"),
+        "time_left": time_text(progress.get("printTimeLeft")),
+        "time_elapsed": time_text(progress.get("printTime")),
+        "file": file_name,
+        "z": data.get("currentZ"),
+    }
+    temperatures = printer.get_current_temperatures() or {}
+    names = sorted(set(temperatures) | set(items))
+    tokens = temp_tokens(names)
+    for item in names:
+        reading = temperatures.get(item)
+        reading = reading if isinstance(reading, dict) else {}
+        values["temp_" + tokens[item]] = reading.get("actual")
+        values["temp_" + tokens[item] + "_target"] = reading.get("target")
+    return values
+
+
+def read_builtin(spec, printer, items=()):
+    """Run one built-in read live. ``items`` are the profile's heaters, named by ``printer_values``. Returns
+    ``(text, error)``; it never raises."""
     kind = spec.get("printer")
     try:
         if kind == "state":
             return printer.get_state_string(), None
+        if kind == "values":
+            return json.dumps(printer_values(printer, items)), None
         if kind == "temperature":
             field = spec.get("field")
             if field is not None and field not in TEMPERATURE_FIELDS:

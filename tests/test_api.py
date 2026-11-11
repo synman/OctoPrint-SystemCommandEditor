@@ -170,7 +170,7 @@ def test_get_reports_success_toast_when_turned_on(monkeypatch):
 
 def test_api_commands_declare_status_ids_and_presets():
     assert SystemCommandEditorPlugin().get_api_commands() == {
-        "status": ["ids"], "presets": [], "run": ["action"], "states": [],
+        "status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"],
     }
 
 
@@ -486,8 +486,8 @@ def test_first_start_marks_readout_placement_with_its_readout(monkeypatch):
     assert [d for d in config["devices"] if d["id"] == "disk"][0]["preset"] == "disk"
 
 
-def test_settings_version_is_10():
-    assert SystemCommandEditorPlugin().get_settings_version() == 10
+def test_settings_version_is_11():
+    assert SystemCommandEditorPlugin().get_settings_version() == 11
 
 
 def printer_in(state):
@@ -803,7 +803,134 @@ def test_status_reads_temperatures_and_progress(monkeypatch):
     assert results["gone"]["state"] == "" and results["gone"]["error"] is None
 
 
-def test_presets_api_lists_the_octoprint_group_with_its_five_presets(monkeypatch):
+class ValuesPrinter(FakePrinter):
+    """A printer that answers every value the values read names: a job, a bed with no target, and a tool."""
+
+    def get_state_string(self):
+        return "Printing"
+
+    def get_current_data(self):
+        return {"progress": {"completion": 41.2, "printTimeLeft": 885, "printTime": 3900},
+                "job": {"file": {"name": "cube.gcode"}}, "currentZ": 12.0}
+
+    def get_current_temperatures(self):
+        return {"tool0": {"actual": 210.4, "target": 215.0}, "bed": {"actual": 41.4, "target": None}}
+
+
+def values_plugin(profile=None, printer=None, devices=()):
+    plugin = make_plugin(devices=devices, printer=printer or ValuesPrinter())
+    plugin._printer_profile_manager = types.SimpleNamespace(
+        get_current_or_default=lambda: profile or {"extruder": {"count": 1}, "heatedBed": True})
+    return plugin
+
+
+def test_values_lists_the_builtin_names_then_every_temperature_name_in_name_order(monkeypatch):
+    allow(monkeypatch)
+    plugin = values_plugin()
+    with request_context():
+        rows = plugin.on_api_command("values", {}).get_json()["values"]
+    assert [row["name"] for row in rows] == [
+        "state", "progress", "time_left", "time_elapsed", "file", "z",
+        "temp_bed", "temp_bed_target", "temp_tool0", "temp_tool0_target",
+    ]
+    by_name = {row["name"]: row for row in rows}
+    assert by_name["state"] == {"name": "state", "kind": "text", "now": "Printing", "insert": "{state}"}
+    assert by_name["progress"] == {"name": "progress", "kind": "number", "now": "41.2", "insert": "{progress:.0f}"}
+    assert by_name["time_left"] == {"name": "time_left", "kind": "text", "now": "14 min", "insert": "{time_left}"}
+    assert by_name["time_elapsed"]["now"] == "1 h 05 min"
+    assert by_name["file"] == {"name": "file", "kind": "text", "now": "cube.gcode", "insert": "{file}"}
+    assert by_name["z"] == {"name": "z", "kind": "number", "now": "12.0", "insert": "{z:.2f}"}
+    assert by_name["temp_bed"] == {"name": "temp_bed", "kind": "number", "now": "41.4", "insert": "{temp_bed:.0f}"}
+    assert by_name["temp_bed_target"]["now"] == "–"
+
+
+def test_values_lists_a_profile_heater_the_printer_reports_nothing_for_as_a_dash(monkeypatch):
+    allow(monkeypatch)
+    profile = {"extruder": {"count": 1}, "heatedBed": True, "heatedChamber": True}
+    plugin = values_plugin(profile=profile)
+    with request_context():
+        rows = {row["name"]: row for row in plugin.on_api_command("values", {}).get_json()["values"]}
+    assert rows["temp_chamber"]["now"] == "–" and rows["temp_chamber_target"]["insert"] == "{temp_chamber_target:.0f}"
+
+
+class ChamberPrinter(FakePrinter):
+    """Reports a target-named item and nothing for the chamber heater the profile lists."""
+
+    def get_state_string(self):
+        return "Idle"
+
+    def get_current_data(self):
+        return {}
+
+    def get_current_temperatures(self):
+        return {"chamber_target": {"actual": 20, "target": None}}
+
+
+def test_the_list_and_a_readout_name_an_unreported_heater_the_same_way(monkeypatch):
+    allow(monkeypatch)
+    devices = [{"id": "r", "type": "readout", "read": {"printer": "values"},
+                "format": "{temp_chamber_target_2:.0f} {temp_chamber_target:.0f}"}]
+    plugin = values_plugin(profile={"extruder": {"count": 0}, "heatedChamber": True}, printer=ChamberPrinter(),
+                           devices=devices)
+    with request_context():
+        rows = {row["name"]: row["now"] for row in plugin.on_api_command("values", {}).get_json()["values"]}
+        state = plugin.on_api_command("status", {"ids": ["r"]}).get_json()["results"]["r"]["state"]
+    # the reported item is named after the heater the profile adds, so the list and the readout agree on it
+    assert rows["temp_chamber_target_2"] == "20" and rows["temp_chamber_target"] == "–"
+    assert state == "20 –"
+
+
+class TargetOnlyPrinter(FakePrinter):
+    """Reports the target-named item only; the profile's bed heater is the one that gives it its name."""
+
+    def get_state_string(self):
+        return "Idle"
+
+    def get_current_data(self):
+        return {}
+
+    def get_current_temperatures(self):
+        return {"bed_target": {"actual": 20, "target": None}}
+
+
+def test_the_preview_names_an_item_by_the_profile_heaters_as_the_list_does(monkeypatch):
+    allow(monkeypatch)
+    # the profile's bed makes the reported bed_target "bed_target_2"; without that heater it would be "bed_target"
+    plugin = values_plugin(profile={"extruder": {"count": 0}, "heatedBed": True}, printer=TargetOnlyPrinter())
+    with request_context():
+        answer = plugin.on_api_command("preview", {"format": "{temp_bed_target_2:.0f}"}).get_json()
+    assert answer == {"text": "20", "error": None}
+
+
+def test_preview_answers_the_text_or_the_refusal_of_a_format_on_the_live_values(monkeypatch):
+    allow(monkeypatch)
+    plugin = values_plugin()
+    with request_context():
+        ok = plugin.on_api_command("preview", {"format": "{progress:.0f}% · {time_left} left"}).get_json()
+        bad = plugin.on_api_command("preview", {"format": "{state:.0f}"}).get_json()
+        unknown = plugin.on_api_command("preview", {"format": "{value}"}).get_json()
+    assert ok == {"text": "41% · 14 min left", "error": None}
+    assert bad == {"text": "", "error": "{state:.0f}"}
+    assert unknown == {"text": "", "error": "{value}"}
+
+
+def test_status_answers_a_printer_values_readout_by_its_names(monkeypatch):
+    allow(monkeypatch)
+    devices = [
+        {"id": "job", "type": "action", "read": {"printer": "values"}, "format": "{progress:.0f}% · {time_left} left"},
+        {"id": "bed", "type": "readout", "read": {"printer": "values"},
+         "format": "{temp_bed:.0f}/{temp_bed_target:.0f} °C"},
+        {"id": "plain", "type": "readout", "read": {"printer": "values"}},
+    ]
+    plugin = values_plugin(devices=devices)
+    with request_context():
+        results = plugin.on_api_command("status", {"ids": ["job", "bed", "plain"]}).get_json()["results"]
+    assert results["job"]["state"] == "41% · 14 min left"
+    assert results["bed"]["state"] == "41/– °C"
+    assert results["plain"]["state"] == ""
+
+
+def test_presets_api_lists_the_octoprint_group_with_its_six_presets(monkeypatch):
     allow(monkeypatch)
     monkeypatch.setattr(plugin_module, "detect", lambda: [])
     monkeypatch.setattr(plugin_module, "detect_maintenance", lambda env: [])
@@ -814,7 +941,8 @@ def test_presets_api_lists_the_octoprint_group_with_its_five_presets(monkeypatch
     group = body["plugins"][-1]
     assert group["plugin"] == "octoprint" and group["name"] == "OctoPrint"
     assert [preset["preset"] for preset in group["presets"]] == [
-        "octoprint:connection", "octoprint:job", "octoprint:printer", "octoprint:gcode", "octoprint:event",
+        "octoprint:connection", "octoprint:job", "octoprint:printer", "octoprint:value",
+        "octoprint:gcode", "octoprint:event",
     ]
 
 
@@ -1206,8 +1334,25 @@ def test_migrating_from_v9_gives_a_renamed_progress_control_its_percent_format()
     plugin = make_plugin(devices=devices)
     plugin.on_settings_migrate(10, 9)
     saved = plugin._settings.get(["devices"])
-    assert saved[0]["format"] == "{value:.0f}%" and saved[0]["name"] == "Renamed by hand"
-    assert saved[1]["format"] == "{value:.2f}"
+    # v10 gives the percent format and v11 names the value, so both controls end on the progress name
+    assert saved[0]["format"] == "{progress:.0f}%" and saved[0]["name"] == "Renamed by hand"
+    assert saved[1]["format"] == "{progress:.2f}"
+
+
+def test_migrating_from_v10_moves_the_printer_readouts_to_the_named_values():
+    devices = [
+        {"id": "pair", "type": "readout", "read": {"printer": "temperature", "item": "my-sensor"},
+         "format": "{actual:.0f}/{target:.0f} °C"},
+        {"id": "job", "type": "action", "read": {"printer": "progress"}, "format": "{value:.0f}%"},
+        {"id": "state", "type": "readout", "read": {"printer": "state"}, "format": "{value}"},
+    ]
+    plugin = make_plugin(devices=devices)
+    plugin.on_settings_migrate(11, 10)
+    saved = plugin._settings.get(["devices"])
+    assert saved[0] == {"id": "pair", "type": "readout", "read": {"printer": "values"},
+                        "format": "{temp_my_sensor:.0f}/{temp_my_sensor_target:.0f} °C"}
+    assert saved[1]["read"] == {"printer": "values"} and saved[1]["format"] == "{progress:.0f}%"
+    assert saved[2] == devices[2]
 
 
 def test_migrating_from_v9_writes_nothing_when_no_control_reads_progress():

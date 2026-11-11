@@ -1,3 +1,4 @@
+import json
 import os
 import shlex
 import sys
@@ -5,7 +6,16 @@ import time
 
 import pytest
 
-from octoprint_systemcommandeditor.status import check_devices, evaluate, format_value, run_status
+from octoprint_systemcommandeditor.status import (
+    check_devices,
+    evaluate,
+    format_value,
+    format_values,
+    run_status,
+    temp_token,
+    temp_tokens,
+    time_text,
+)
 
 
 def switch(**extra):
@@ -325,3 +335,74 @@ def test_progress_format_rounds_the_bare_number_and_leaves_no_job_blank():
     device = {"id": "dev", "type": "action", "read": {"printer": "progress"}, "format": "{value:.0f}%"}
     assert evaluate(device, [], 0, "41.208095452919125", None) == "41%"
     assert evaluate(device, [], 0, "", None) == ""
+
+
+@pytest.mark.parametrize("seconds, text", [
+    (0, "0 s"), (59, "59 s"), (60, "1 min"), (885, "14 min"), (3599, "59 min"), (3600, "1 h 00 min"),
+    (3900, "1 h 05 min"),
+])
+def test_time_text_rows(seconds, text):
+    assert time_text(seconds) == text
+
+
+def test_time_text_of_no_time_is_none():
+    assert time_text(None) is None
+
+
+def test_temp_token_turns_each_character_but_a_letter_digit_or_underscore_into_an_underscore():
+    assert temp_token("my-sensor") == "my_sensor"
+    assert temp_token("bed") == "bed"
+
+
+def test_temp_tokens_keep_a_token_and_its_target_name_apart():
+    assert temp_tokens(["bed", "bed_target"]) == {"bed": "bed", "bed_target": "bed_target_2"}
+    assert temp_tokens(["my-sensor"]) == {"my-sensor": "my_sensor"}
+
+
+def test_temp_tokens_never_give_an_item_the_target_name_of_an_item_that_sorted_first():
+    # "-_target" takes "__target" as its token, which is "_"'s target name, so "_" must move on to "__2" ("_" + "_2")
+    assert temp_tokens(["-_target", "_"]) == {"-_target": "__target", "_": "__2"}
+
+
+FORMAT_ROWS = [
+    ("{progress:.0f}% · {time_left} left", {"progress": 41.2, "time_left": "14 min"}, ("41% · 14 min left", None)),
+    ("{temp_bed:.0f}/{temp_bed_target:.0f} °C", {"temp_bed": 41.4, "temp_bed_target": None}, ("41/– °C", None)),
+    ("{temp_tool0:.0f} °C", {}, ("– °C", None)),
+    ("{progress:.0f}%", {"progress": None}, ("–%", None)),
+    ("{state}", {"state": "Printing"}, ("Printing", None)),
+    ("{z:d}", {"z": 12.0}, ("12", None)),
+    ("{state:.0f}", {"state": "Printing"}, ("", "{state:.0f}")),
+    ("{nope}", {}, ("", "{nope}")),
+    ("{value}", {}, ("", "{value}")),
+    ("{temp_bed.x}", {"temp_bed": 1}, ("", "{temp_bed.x}")),
+    ("{temp_bed[0]}", {"temp_bed": 1}, ("", "{temp_bed[0]}")),
+    ("{}", {}, ("", "{}")),
+    ("{0}", {}, ("", "{0}")),
+    ("{state!r}", {"state": "Idle"}, ("", "{state!r}")),
+    ("{progress:{z}}", {"progress": 1, "z": 1}, ("", "{progress:{z}}")),
+    ("{{literal}} {state}", {"state": "Idle"}, ("{literal} Idle", None)),
+    ("plain text", {}, ("plain text", None)),
+    ("{", {}, ("", "{")),
+    # a field inside the spec is refused even when the value is None, which would otherwise show the dash
+    ("{progress:{z}}", {"progress": None, "z": 1}, ("", "{progress:{z}}")),
+    ("{value:.0f}", {}, ("", "{value:.0f}")),
+]
+
+
+@pytest.mark.parametrize("pattern, values, result", FORMAT_ROWS)
+def test_format_values_rows(pattern, values, result):
+    assert format_values(pattern, values) == result
+
+
+def test_evaluate_a_printer_values_readout_takes_its_names_from_the_json():
+    device = {"id": "job", "type": "action", "read": {"printer": "values"},
+              "format": "{progress:.0f}% · {time_left} left"}
+    output = json.dumps({"progress": 41.2, "time_left": "14 min"})
+    assert evaluate(device, [], 0, output, None) == "41% · 14 min left"
+
+
+def test_evaluate_a_printer_values_readout_is_blank_without_a_format_or_with_bad_json():
+    device = {"id": "x", "type": "readout", "read": {"printer": "values"}}
+    assert evaluate(device, [], 0, json.dumps({"state": "Idle"}), None) == ""
+    device["format"] = "{state}"
+    assert evaluate(device, [], 0, "not json", None) == ""

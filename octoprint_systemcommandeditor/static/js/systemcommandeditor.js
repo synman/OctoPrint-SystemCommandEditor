@@ -618,6 +618,15 @@ $(function () {
         self.isMqttRead = ko.pureComputed(() => !!self.readCall() && self.readCall().mqtt !== undefined);
         self.mqttStateTopic = ko.observable("");
 
+        // a control whose read is the printer values lists the names its format can use, with a preview of the format
+        self.isValuesRead = ko.pureComputed(() => !!self.readCall() && self.readCall().printer === "values");
+        self.showValues = ko.pureComputed(() => self.showFormat() && self.isValuesRead());
+        self.valueRows = ko.observableArray([]);
+        self.previewText = ko.observable("");
+        self.previewError = ko.observable("");
+        self.previewLine = ko.pureComputed(() => (self.previewError() ?
+            gettext("Cannot use") + " " + self.previewError() : self.previewText()));
+
         self.title = ko.pureComputed(() => (self.editing() ? gettext("Edit control") : gettext("Add control")));
 
         // a control's key is hidden: it comes from the name, and a rename makes a new one; it must not match another
@@ -669,6 +678,43 @@ $(function () {
             return dropEmpty(device);
         };
 
+        // the names come from the values call, loaded when the editor opens on a values control
+        self.loadValues = () => {
+            OctoPrint.simpleApiCommand("systemcommandeditor", "values", {})
+                .done((response) => self.valueRows((response && response.values) || []));
+        };
+        // a sequence number, as ControlCondition keeps: an answer that arrives after a newer request, or after the
+        // dialog opened on another control, is dropped
+        self._previewSeq = 0;
+        self.refreshPreview = () => {
+            if (!self.showValues()) return;
+            const seq = ++self._previewSeq;
+            OctoPrint.simpleApiCommand("systemcommandeditor", "preview", {format: self.format()})
+                .done((response) => {
+                    if (seq !== self._previewSeq) return;
+                    self.previewText((response && response.text) || "");
+                    self.previewError((response && response.error) || "");
+                });
+        };
+        let previewTimer = null;
+        self.schedulePreview = () => {
+            window.clearTimeout(previewTimer);
+            previewTimer = window.setTimeout(self.refreshPreview, 300);
+        };
+        self.format.subscribe(self.schedulePreview);
+        // a name goes in at the caret of the Format box, or at its end; the box keeps the focus
+        self.insertValue = (row) => {
+            const box = document.getElementById("sce-device-format");
+            const text = self.format();
+            const start = box ? box.selectionStart : text.length;
+            const end = box ? box.selectionEnd : text.length;
+            self.format(text.slice(0, start) + row.insert + text.slice(end));
+            if (box) {
+                box.focus();
+                box.setSelectionRange(start + row.insert.length, start + row.insert.length);
+            }
+        };
+
         self.show = (device) => {
             if (self._deferred) self._deferred.reject();
             self._deferred = $.Deferred();
@@ -689,6 +735,13 @@ $(function () {
             self.onPattern(device.on_pattern || "");
             self.offPattern(device.off_pattern || "");
             self.format(device.format || "");
+            self.valueRows([]);
+            self.previewText("");
+            self.previewError("");
+            if (self.showValues()) {
+                self.loadValues();
+                self.refreshPreview();
+            }
 
             owner.deviceDialog.modal("show");
             window.setTimeout(() => {

@@ -6,8 +6,8 @@ import sys
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-from .convert import PROGRESS_FORMAT, free_key
-from .status import check_devices, run_status
+from .convert import free_key
+from .status import check_devices, run_status, temp_token, temp_tokens
 
 CATALOG = [
     {
@@ -660,12 +660,20 @@ def _temperature_name(item):
     return item[:1].upper() + item[1:]
 
 
-def temperature_preset(item, has_target):
-    """A readout of one temperature item. With a target it shows actual/target; without, the bare value."""
+def temperature_preset(item, has_target, token=None):
+    """A readout of one temperature item. With a target it shows actual/target; without, the bare value.
+
+    ``token`` is the item's name in the printer values (``temp_tokens`` makes it unique across the heaters); by default
+    it is the item's own ``temp_token``.
+    """
     name = _temperature_name(item)
+    token = token or temp_token(item)
+    if has_target:
+        fmt = "{temp_%s:.0f}/{temp_%s_target:.0f} °C" % (token, token)
+    else:
+        fmt = "{temp_%s:.1f}" % token
     control = {"type": "readout", "name": name, "icon": "fa-solid fa-temperature-half",
-               "read": {"printer": "temperature", "item": item},
-               "format": "{actual:.0f}/{target:.0f} °C" if has_target else "{value:.1f}"}
+               "read": {"printer": "values"}, "format": fmt}
     return {"preset": "octoprint:temperature:{}".format(item), "name": name, "control": control, "commands": []}
 
 
@@ -704,8 +712,8 @@ def octoprint_presets(snapshot_url=None, heaters=None):
              "confirm": "Cancel the print?", "when": {"mode": "only", "states": ["printing", "paused"],
                                                       "effect": "disable"}},
         ],
-        read={"printer": "progress"},
-        fmt=PROGRESS_FORMAT,
+        read={"printer": "values"},
+        fmt="{progress:.0f}% · {time_left} left",
     )
     printer = action(
         "Printer",
@@ -722,6 +730,8 @@ def octoprint_presets(snapshot_url=None, heaters=None):
                 "confirm": "This sends M112, which halts the printer at once.",
             },
         ],
+        read={"printer": "values"},
+        fmt="{temp_tool0:.0f}/{temp_tool0_target:.0f} °C · Bed {temp_bed:.0f}/{temp_bed_target:.0f} °C",
     )
     gcode = action(
         "G-code macros",
@@ -751,7 +761,15 @@ def octoprint_presets(snapshot_url=None, heaters=None):
     next(p for p in presets if p["preset"] == "octoprint:printer")["note"] = (
         "Not for Grbl machines: use the Grbl control's Home and Reset")
     at = next(index for index, p in enumerate(presets) if p["preset"] == "octoprint:printer") + 1
-    presets[at:at] = [temperature_preset(item, has_target) for item, has_target in heaters or []]
+    heaters = heaters or []
+    tokens = temp_tokens([item for item, _has_target in heaters])
+    value = {
+        "preset": "octoprint:value", "name": "Printer value",
+        "control": {"type": "readout", "name": "Printer value", "icon": "fa-solid fa-print",
+                    "read": {"printer": "values"}, "format": "{state}"},
+        "commands": [],
+    }
+    presets[at:at] = [temperature_preset(item, has_target, tokens[item]) for item, has_target in heaters] + [value]
     if isinstance(snapshot_url, str) and snapshot_url:
         presets.append({
             "preset": "octoprint:snapshot", "name": "Webcam snapshot", "control": None,

@@ -28,6 +28,7 @@ from .adapters import (
     is_builtin_read,
     is_builtin_run,
     is_run_spec,
+    printer_values,
     read_builtin,
     read_outcome,
     run_builtin,
@@ -42,6 +43,7 @@ from .convert import (
     live_plug_reads,
     place_readouts,
     power_icons,
+    printer_values_formats,
     progress_format,
     retained_publish,
     role_icons,
@@ -64,7 +66,17 @@ from .presets import (
     system_switches,
     webcam_presets,
 )
-from .status import check_devices, run_status
+from .status import DASH, check_devices, format_values, run_status, temp_token
+
+# the printer values the editor lists first, in order, with the kind it shows each as
+PRINTER_VALUE_KINDS = (
+    ("state", "text"),
+    ("progress", "number"),
+    ("time_left", "text"),
+    ("time_elapsed", "text"),
+    ("file", "text"),
+    ("z", "number"),
+)
 
 API_ENTRY_KEYS = (
     "name",
@@ -101,6 +113,15 @@ CORE_COMMAND_SETTINGS = {
 SYSTEM_GROUPS = {
     action: (switch["id"], role) for switch in SYSTEM_SWITCHES for action, role in switch["members"].items()
 }
+
+
+def _value_row(name, kind, value):
+    # one row of the editor's list: the name, its kind, its reading as text, and the insert that gives a format a field
+    if kind == "text":
+        insert = "{%s}" % name
+    else:
+        insert = "{%s:%s}" % (name, ".2f" if name == "z" else ".0f")
+    return {"name": name, "kind": kind, "now": DASH if value is None else str(value), "insert": insert}
 
 
 def printer_state(printer):
@@ -151,10 +172,10 @@ class SystemCommandEditorPlugin(
         }
 
     def get_settings_version(self):
-        return 10
+        return 11
 
     def get_api_commands(self):
-        return {"status": ["ids"], "presets": [], "run": ["action"], "states": []}
+        return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"]}
 
     def on_api_command(self, command, data):
         if not Permissions.SYSTEM.can():
@@ -166,6 +187,12 @@ class SystemCommandEditorPlugin(
         if command == "states":
             # a status line names no state list, so it answers free
             return flask.jsonify(state_list(data.get("read"), self._plugin_manager))
+        if command == "values":
+            return flask.jsonify(values=self._value_rows())
+        if command == "preview":
+            pattern = data.get("format") if isinstance(data.get("format"), str) else ""
+            text, error = format_values(pattern, printer_values(self._printer, self._heater_names()))
+            return flask.jsonify(text=text, error=error)
         if command == "presets":
             return flask.jsonify(
                 presets=detect(),
@@ -200,7 +227,7 @@ class SystemCommandEditorPlugin(
             if command in reads:
                 spec = reads[command]
                 if is_builtin_read(spec):
-                    text, error = read_builtin(spec, self._printer)
+                    text, error = read_builtin(spec, self._printer, self._heater_names())
                     return (None if error else 0), text, error
                 return read_outcome(spec, self._plugin_manager, timeout, calls[command], self._mqtt)
             return run_status(command, timeout)
@@ -254,6 +281,18 @@ class SystemCommandEditorPlugin(
             self._plugin_manager,
             lambda plugin, key: self._settings.global_get(["plugins", plugin, key]),
         )
+
+    def _value_rows(self):
+        # the names a format can pick, with their readings now: the printer values in their order, then every
+        # temperature name in name order. A heater the printer reports nothing for reads as a dash
+        values = printer_values(self._printer, self._heater_names())
+        temperature_names = sorted(name for name in values if name.startswith("temp_"))
+        names = list(PRINTER_VALUE_KINDS) + [(name, "number") for name in temperature_names]
+        return [_value_row(name, kind, values.get(name)) for name, kind in names]
+
+    def _heater_names(self):
+        # the profile's heaters and the items the printer reports: the one set every temperature name is taken from
+        return [item for item, _has_target in self._heaters()]
 
     def _heaters(self):
         # what the temperature graph draws for the current profile, then anything else the printer reports now
@@ -426,6 +465,8 @@ class SystemCommandEditorPlugin(
             self._retained_publish()
         if current is None or current < 10:
             self._progress_format()
+        if current is None or current < 11:
+            self._printer_values_formats()
 
     def _progress_format(self):
         devices = copy.deepcopy(self._settings.get(["devices"]) or [])
@@ -434,6 +475,14 @@ class SystemCommandEditorPlugin(
             return
         self._settings.set(["devices"], new_devices)
         self._logger.info("Gave the job progress controls the percent format")
+
+    def _printer_values_formats(self):
+        devices = copy.deepcopy(self._settings.get(["devices"]) or [])
+        new_devices, changed = printer_values_formats(devices, temp_token)
+        if not changed:
+            return
+        self._settings.set(["devices"], new_devices)
+        self._logger.info("Moved the printer readouts to the named printer values")
 
     def _role_icons(self):
         actions = copy.deepcopy(self._settings.global_get(["system", "actions"]) or [])

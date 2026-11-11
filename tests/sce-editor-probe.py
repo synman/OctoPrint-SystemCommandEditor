@@ -135,6 +135,23 @@ GRBL_WORDS = ["Idle", "Run", "Hold", "Jog", "Alarm", "Door", "Check", "Home", "S
 runs = []
 executes = []
 RUN_ANSWER = {"ok": True, "output": "done"}
+# the values call and the preview call the page makes: the calls the probe saw, the rows the values call answers
+# with, and the preview answer for each format the checks type (any other format previews as blank and no error)
+values_calls = []
+preview_calls = []
+VALUE_ROWS = [
+    {"name": "state", "kind": "text", "now": "Printing", "insert": "{state}"},
+    {"name": "progress", "kind": "number", "now": "41.2", "insert": "{progress:.0f}"},
+    {"name": "temp_bed", "kind": "number", "now": "–", "insert": "{temp_bed:.0f}"},
+]
+PREVIEW_ANSWERS = {
+    "{progress:.0f}%": {"text": "41%", "error": None},
+    "{state:.0f}": {"text": "", "error": "{state:.0f}"},
+    "{temp_bed:.0f}": {"text": "HELD", "error": None},
+}
+# a preview for these formats is not answered until the probe releases it, so an older answer can arrive late
+HELD_PREVIEWS = {"{temp_bed:.0f}"}
+held_previews = []
 state = {"base": None, "current": None}
 page = None
 
@@ -199,6 +216,18 @@ def handle_presets(route, request):
         else:
             answer = {"source": "free", "states": []}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+        return
+    if body.get("command") == "values":
+        values_calls.append(copy.deepcopy(body))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"values": VALUE_ROWS}))
+        return
+    if body.get("command") == "preview":
+        preview_calls.append(copy.deepcopy(body))
+        answer = json.dumps(PREVIEW_ANSWERS.get(body.get("format"), {"text": "", "error": None}))
+        if body.get("format") in HELD_PREVIEWS:
+            held_previews.append((route, answer))
+            return
+        route.fulfill(status=200, content_type="application/json", body=answer)
         return
     if body.get("command") == "run":
         # a plugin command's Run now: recorded, answered from RUN_ANSWER, never forwarded
@@ -779,6 +808,101 @@ def format_checks():
     check("a switch's dialog shows no Format input (default type)", page.locator("#sce-device-format").count() == 0)
     page.locator("#sce-device-editor .modal-footer .btn:has-text('Cancel')").click()
     wait_hidden("#sce-device-editor")
+    open_settings()
+
+
+def show_editor(device):
+    # show() returns a jQuery Deferred that settles only when the dialog closes, so return nothing
+    page.evaluate("(d) => { ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).deviceEditor.show(d); }",
+                  device)
+    wait_visible("#sce-device-editor")
+
+
+def cancel_editor():
+    page.locator("#sce-device-editor .modal-footer .btn:has-text('Cancel')").click()
+    wait_hidden("#sce-device-editor")
+
+
+def values_checks():
+    """A printer values control's Format: its names are listed, a click inserts one at the caret, the preview shows
+    the Format now in the box (also when reopened unchanged, and not after a late answer), and a refused Format says
+    so. The placeholder names only what the control accepts. Another readout keeps its plain Format."""
+    open_settings()
+    job = {"id": "job", "type": "readout", "name": "Job", "read": {"printer": "values"}, "format": "{progress:.0f}%"}
+    show_editor(job)
+    page.wait_for_timeout(500)
+    rows = page.locator("#sce-device-editor .sce-value-row")
+    preview = page.locator("#sce-device-editor .sce-format-preview")
+    check("a printer values control lists its names under the Format box",
+          rows.count() == len(VALUE_ROWS) and bool(values_calls), "rows=%d calls=%d" % (rows.count(), len(values_calls)))
+    check("a name row shows the name in braces and its reading now",
+          "{progress}" in rows.nth(1).inner_text() and "41.2" in rows.nth(1).inner_text(), rows.nth(1).inner_text())
+    help_text = page.locator("#sce-device-format").evaluate("e => e.parentElement.querySelector('.help-block').innerText")
+    check("the Format help of a values control says the names can be picked from the list",
+          "Pick a name from the list below" in help_text, help_text)
+    check("the Format placeholder of a values control names only a name it accepts",
+          page.get_attribute("#sce-device-format", "placeholder") == "e.g. {progress:.0f}%",
+          "placeholder=%r" % page.get_attribute("#sce-device-format", "placeholder"))
+    check("the preview shows the Format's text", preview.inner_text() == "41%", "preview=%r" % preview.inner_text())
+
+    cancel_editor()
+    show_editor(job)
+    page.wait_for_timeout(500)
+    check("reopening the same control with its Format unchanged shows the preview again",
+          page.locator("#sce-device-editor .sce-format-preview").inner_text() == "41%",
+          "preview=%r" % page.locator("#sce-device-editor .sce-format-preview").inner_text())
+
+    # the held answer is for {temp_bed:.0f}; the box then takes the Format the preview shows, and the late answer is dropped
+    page.fill("#sce-device-format", "{temp_bed:.0f}")
+    page.wait_for_timeout(400)
+    page.fill("#sce-device-format", "{progress:.0f}%")
+    page.wait_for_timeout(500)
+    for held_route, answer in held_previews:
+        held_route.fulfill(status=200, content_type="application/json", body=answer)
+    page.wait_for_timeout(400)
+    check("a late preview answer does not overwrite the answer for the Format now in the box",
+          preview.inner_text() == "41%", "preview=%r" % preview.inner_text())
+
+    # a held answer for the control closed, released while another values control is open, must not show on it
+    before = len(held_previews)
+    page.fill("#sce-device-format", "{temp_bed:.0f}")
+    page.wait_for_timeout(400)
+    cancel_editor()
+    show_editor({"id": "other", "type": "readout", "name": "Other", "read": {"printer": "values"},
+                 "format": "{progress:.0f}%"})
+    page.wait_for_timeout(500)
+    check("another values control's preview shows while the earlier control's answer is held",
+          preview.inner_text() == "41%", "preview=%r" % preview.inner_text())
+    for held_route, answer in held_previews[before:]:
+        held_route.fulfill(status=200, content_type="application/json", body=answer)
+    page.wait_for_timeout(400)
+    check("releasing the earlier control's held answer leaves the newer control's preview standing",
+          preview.inner_text() == "41%", "preview=%r" % preview.inner_text())
+
+    page.evaluate("() => { const box = document.getElementById('sce-device-format'); box.focus(); box.setSelectionRange(14, 14); }")
+    rows.nth(0).click()
+    page.wait_for_timeout(100)
+    check("a click inserts the name at the caret, not at the end of the Format",
+          page.input_value("#sce-device-format") == "{progress:.0f}{state}%", "value=%r" % page.input_value("#sce-device-format"))
+    check("the Format box keeps the focus after a name is inserted",
+          page.evaluate("document.activeElement && document.activeElement.id") == "sce-device-format")
+
+    page.fill("#sce-device-format", "{state:.0f}")
+    page.wait_for_timeout(500)
+    check("a refused Format says Cannot use with the field as written",
+          preview.inner_text() == "Cannot use {state:.0f}" and page.locator(
+              "#sce-device-editor .sce-format-preview.sce-format-error").count() == 1, "preview=%r" % preview.inner_text())
+    cancel_editor()
+
+    show_editor({"id": "load", "type": "readout", "name": "Load", "status": "echo 38", "format": "{value:.1f}"})
+    page.wait_for_timeout(400)
+    check("another readout shows no name list and no preview",
+          page.locator("#sce-device-editor .sce-value-row").count() == 0
+          and page.locator("#sce-device-editor .sce-format-preview").count() == 0)
+    check("another readout's placeholder still names {value}",
+          page.get_attribute("#sce-device-format", "placeholder") == "e.g. {value:.1f}%",
+          "placeholder=%r" % page.get_attribute("#sce-device-format", "placeholder"))
+    cancel_editor()
     open_settings()
 
 
@@ -1779,6 +1903,7 @@ def run_probe():
 
         list_ops_checks()
         format_checks()
+        values_checks()
 
         browser.close()
     print("elapsed: %.1f s" % (time.time() - started), flush=True)
