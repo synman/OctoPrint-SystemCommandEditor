@@ -340,49 +340,111 @@
   margin-right: 10px;
 }
 
-/* the names a printer values control's format can pick, one row each, scrolling past a few */
-#sce-device-editor .sce-values {
-  max-height: 160px;
-  overflow-y: auto;
+/* a printer values control's Format: the box, what it shows as, then the names it can pick, read as one block */
+#sce-device-editor .sce-format-shows {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   margin-top: 6px;
-  border: 1px solid #ccc;
+  padding: 6px 10px;
+  border-left: 3px solid rgba(128, 128, 128, 0.5);
+  background: rgba(128, 128, 128, 0.1);
+  border-radius: 0 3px 3px 0;
+}
+
+#sce-device-editor .sce-format-shows.sce-format-error {
+  border-left-color: #c80000;
+}
+
+#sce-device-editor .sce-format-shows-label,
+#sce-device-editor .sce-values-head {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+#sce-device-editor .sce-format-shows-label {
+  flex: none;
+}
+
+#sce-device-editor .sce-format-preview {
+  min-width: 0;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+#sce-device-editor .sce-format-preview.sce-format-error {
+  color: #c80000;
+  font-weight: normal;
+}
+
+#sce-device-editor .sce-format-empty {
+  opacity: 0.55;
+  font-style: italic;
+}
+
+#sce-device-editor .sce-values {
+  margin-top: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.4);
   border-radius: 3px;
+}
+
+#sce-device-editor .sce-values-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+  background: rgba(128, 128, 128, 0.1);
+}
+
+/* the names scroll under their heading once there are more than a few */
+#sce-device-editor .sce-values-rows {
+  max-height: 156px;
+  overflow-y: auto;
 }
 
 #sce-device-editor .sce-value-row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
   width: 100%;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border: 0;
   background: none;
+  color: inherit;
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
 }
 
-#sce-device-editor .sce-value-row:hover {
-  background: rgba(0, 0, 0, 0.06);
+#sce-device-editor .sce-value-row + .sce-value-row {
+  border-top: 1px solid rgba(128, 128, 128, 0.15);
+}
+
+#sce-device-editor .sce-value-row:hover,
+#sce-device-editor .sce-value-row:focus {
+  background: rgba(128, 128, 128, 0.15);
 }
 
 #sce-device-editor .sce-value-name {
+  flex: none;
   font-family: monospace;
 }
 
 #sce-device-editor .sce-value-now {
+  min-width: 0;
   opacity: 0.7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
-#sce-device-editor .sce-format-preview {
-  margin-top: 6px;
-  font-family: monospace;
-}
-
-#sce-device-editor .sce-format-preview.sce-format-error {
-  color: #c80000;
+#sce-device-editor .sce-values + .help-block {
+  margin-top: 8px;
 }
 
 #sce-editor .sce-preview {

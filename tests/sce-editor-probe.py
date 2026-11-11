@@ -838,8 +838,30 @@ def values_checks():
     check("a name row shows the name in braces and its reading now",
           "{progress}" in rows.nth(1).inner_text() and "41.2" in rows.nth(1).inner_text(), rows.nth(1).inner_text())
     help_text = page.locator("#sce-device-format").evaluate("e => e.parentElement.querySelector('.help-block').innerText")
-    check("the Format help of a values control says the names can be picked from the list",
-          "Pick a name from the list below" in help_text, help_text)
+    check("the Format help of a values control names a format the control accepts",
+          "{progress:.0f}" in help_text and "{value" not in help_text, help_text)
+    head = page.locator("#sce-device-editor .sce-values-head").inner_text()
+    check("the name list is headed by what a click does and what the second column is",
+          "CLICK A NAME TO ADD IT" in head.upper() and "READS NOW" in head.upper(), head)
+    check("the preview is labelled and the label is not part of the preview text",
+          page.locator("#sce-device-editor .sce-format-shows-label").inner_text().upper() == "SHOWS AS")
+    order = page.evaluate("""() => {
+        const top = (q) => document.querySelector('#sce-device-editor ' + q).getBoundingClientRect().top;
+        return [top('#sce-device-format'), top('.sce-format-shows'), top('.sce-values'), top('.sce-values ~ .help-block')];
+    }""")
+    check("the Format block reads box, shows as, names, then the help", order == sorted(order), json.dumps(order))
+    # the readings refresh while the editor stays open, in the same rows
+    page.evaluate("() => { window._sceRow = document.querySelectorAll('#sce-device-editor .sce-value-row')[1]; }")
+    calls, kept = len(values_calls), VALUE_ROWS[1]["now"]
+    VALUE_ROWS[1]["now"] = "57.123456"
+    page.wait_for_timeout(3600)
+    same = page.evaluate("() => window._sceRow === document.querySelectorAll('#sce-device-editor .sce-value-row')[1]")
+    check("an open editor reads the values again, cuts a long number, and keeps the same row",
+          len(values_calls) > calls and "57.12" in rows.nth(1).inner_text()
+          and "57.123" not in rows.nth(1).inner_text() and same,
+          "calls=%d row=%r same=%s" % (len(values_calls) - calls, rows.nth(1).inner_text(), same))
+    VALUE_ROWS[1]["now"] = kept
+    page.wait_for_timeout(3200)
     check("the Format placeholder of a values control names only a name it accepts",
           page.get_attribute("#sce-device-format", "placeholder") == "e.g. {progress:.0f}%",
           "placeholder=%r" % page.get_attribute("#sce-device-format", "placeholder"))

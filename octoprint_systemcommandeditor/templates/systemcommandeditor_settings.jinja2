@@ -591,15 +591,25 @@
                     <span class="help-block">{{ _("Optional. Uses Python's format syntax with {value}, e.g. {value:.1f}%% or ${value:,.2f}.") }} <a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
                     <!-- /ko -->
                     <!-- ko if: showValues -->
-                    <span class="help-block">{{ _("Optional. Uses Python's format syntax. Pick a name from the list below to insert it, or type it in braces, e.g. {progress:.0f}%% or {temp_bed:.0f}/{temp_bed_target:.0f} °C.") }} <a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
-                    <!-- the preview sits right under the Format box, so it stays in view while the list scrolls -->
-                    <div class="sce-format-preview" data-bind="text: previewLine, css: {'sce-format-error': previewError}"></div>
-                    <div class="sce-values" data-bind="foreach: valueRows">
-                        <button type="button" class="sce-value-row" data-bind="click: $parent.insertValue">
-                            <span class="sce-value-name" data-bind="text: '{' + name + '}'"></span>
-                            <span class="sce-value-now" data-bind="text: now"></span>
-                        </button>
+                    <!-- what the row will read, right under the box that shapes it, so it stays in view while the names scroll -->
+                    <div class="sce-format-shows" data-bind="css: {'sce-format-error': previewError}">
+                        <span class="sce-format-shows-label">{{ _('Shows as') }}</span>
+                        <span class="sce-format-preview" data-bind="text: previewLine, css: {'sce-format-error': previewError}"></span>
+                        <span class="sce-format-empty" data-bind="visible: !previewLine()">{{ _('nothing') }}</span>
                     </div>
+                    <div class="sce-values">
+                        <div class="sce-values-head">
+                            <span>{{ _('Click a name to add it') }}</span>
+                            <span>{{ _('Reads now') }}</span>
+                        </div>
+                        <div class="sce-values-rows" data-bind="foreach: valueRows">
+                            <button type="button" class="sce-value-row" data-bind="click: $parent.insertValue">
+                                <span class="sce-value-name" data-bind="text: '{' + name + '}'"></span>
+                                <span class="sce-value-now" data-bind="text: now"></span>
+                            </button>
+                        </div>
+                    </div>
+                    <span class="help-block">{{ _("Optional. Text around the names shows as typed. A number can be shaped after a colon, e.g. {progress:.0f} for no decimals.") }} <a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
                     <!-- /ko -->
                 </div>
             </div>

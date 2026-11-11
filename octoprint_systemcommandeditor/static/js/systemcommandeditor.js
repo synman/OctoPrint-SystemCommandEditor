@@ -196,6 +196,8 @@ $(function () {
     // OctoPrint centres a dialog by its height when it opens. A dialog whose list arrives after that was centred as
     // a short box and then grew off the bottom of the window. This centres it again, and lets its body scroll inside
     // whatever height the header and footer leave in the window.
+    // how often an open control editor reads the printer's values again
+    const VALUES_REFRESH_MS = 3000;
     const fitDialog = (dialog) => window.setTimeout(() => {
         if (!dialog || !dialog.is(":visible")) return;
         const body = dialog.find(".modal-body");
@@ -689,10 +691,41 @@ $(function () {
             return dropEmpty(device);
         };
 
-        // the names come from the values call, loaded when the editor opens on a values control
+        // a reading as the list shows it: a number is cut to two decimals, so a long float does not crowd its row
+        const readingText = (row) => {
+            const number = row.kind === "number" ? Number(row.now) : NaN;
+            return Number.isFinite(number) ? String(Math.round(number * 100) / 100) : row.now;
+        };
+        // the names come from the values call, loaded when the editor opens on a values control and again every few
+        // seconds while it stays open. The same names keep their rows and only the readings change, so a refresh
+        // never moves the list under the pointer; the rows are rebuilt only when a name comes or goes.
         self.loadValues = () => {
             OctoPrint.simpleApiCommand("systemcommandeditor", "values", {})
-                .done((response) => self.valueRows((response && response.values) || []));
+                .done((response) => {
+                    const rows = (response && response.values) || [];
+                    const shown = self.valueRows();
+                    if (shown.length === rows.length && shown.every((row, i) => row.name === rows[i].name)) {
+                        shown.forEach((row, i) => row.now(readingText(rows[i])));
+                        return;
+                    }
+                    self.valueRows(rows.map((row) => (
+                        {name: row.name, insert: row.insert, now: ko.observable(readingText(row))})));
+                });
+        };
+        let valuesTimer = null;
+        self.stopValues = () => {
+            window.clearInterval(valuesTimer);
+            valuesTimer = null;
+        };
+        self.startValues = () => {
+            self.stopValues();
+            valuesTimer = window.setInterval(() => {
+                if (!owner.deviceDialog.is(":visible")) return self.stopValues();
+                if (!self.showValues()) return undefined;
+                self.loadValues();
+                self.refreshPreview();
+                return undefined;
+            }, VALUES_REFRESH_MS);
         };
         // the names arrive after the dialog opened, so it is fitted to the window again when they do
         self.valueRows.subscribe(() => fitDialog(owner.deviceDialog));
@@ -755,6 +788,7 @@ $(function () {
                 self.loadValues();
                 self.refreshPreview();
             }
+            self.startValues();
 
             owner.deviceDialog.modal("show");
             window.setTimeout(() => {
@@ -782,6 +816,7 @@ $(function () {
         };
 
         self.onHidden = () => {
+            self.stopValues();
             if (self._deferred) {
                 self._deferred.reject();
                 self._deferred = undefined;
