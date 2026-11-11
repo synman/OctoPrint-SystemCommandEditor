@@ -193,6 +193,17 @@ $(function () {
     }
 
     // the words typed in a free-text box: split at commas, trimmed, blanks and repeats dropped
+    // OctoPrint centres a dialog by its height when it opens. A dialog whose list arrives after that was centred as
+    // a short box and then grew off the bottom of the window. This centres it again, and lets its body scroll inside
+    // whatever height the header and footer leave in the window.
+    const fitDialog = (dialog) => window.setTimeout(() => {
+        if (!dialog || !dialog.is(":visible")) return;
+        const body = dialog.find(".modal-body");
+        const room = window.innerHeight - 20;
+        body.css("max-height", Math.max(120, room - (dialog.outerHeight() - body.height())));
+        dialog.css("margin-top", -Math.min(dialog.outerHeight(), room) / 2);
+    }, 0);
+
     function parseWords(text) {
         const words = [];
         String(text || "").split(",").map((w) => w.trim()).forEach((w) => {
@@ -683,6 +694,8 @@ $(function () {
             OctoPrint.simpleApiCommand("systemcommandeditor", "values", {})
                 .done((response) => self.valueRows((response && response.values) || []));
         };
+        // the names arrive after the dialog opened, so it is fitted to the window again when they do
+        self.valueRows.subscribe(() => fitDialog(owner.deviceDialog));
         // a sequence number, as ControlCondition keeps: an answer that arrives after a newer request, or after the
         // dialog opened on another control, is dropped
         self._previewSeq = 0;
@@ -874,18 +887,8 @@ $(function () {
                 }))
             };
         });
-        // OctoPrint centres a dialog by its height when it opens. This one opens while it is still checking the
-        // system, so it was centred as a short box and then grew off the bottom of the window. Centre it again
-        // whenever its list changes.
-        const recenter = () => window.setTimeout(() => {
-            const dialog = owner.presetDialog;
-            if (!dialog || !dialog.is(":visible")) return;
-            // the list scrolls inside whatever height the header and footer leave in the window
-            const body = dialog.find(".modal-body");
-            const room = window.innerHeight - 20;
-            body.css("max-height", Math.max(120, room - (dialog.outerHeight() - body.height())));
-            dialog.css("margin-top", -Math.min(dialog.outerHeight(), room) / 2);
-        }, 0);
+        // this popup opens while it is still checking the system, so it is fitted again whenever its list changes
+        const recenter = () => fitDialog(owner.presetDialog);
         self.view.subscribe(recenter);
         self.hiddenText = ko.pureComputed(() => {
             const hidden = self.view().hidden;

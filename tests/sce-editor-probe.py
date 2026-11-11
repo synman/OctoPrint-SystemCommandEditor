@@ -844,6 +844,18 @@ def values_checks():
           page.get_attribute("#sce-device-format", "placeholder") == "e.g. {progress:.0f}%",
           "placeholder=%r" % page.get_attribute("#sce-device-format", "placeholder"))
     check("the preview shows the Format's text", preview.inner_text() == "41%", "preview=%r" % preview.inner_text())
+    layout = page.evaluate("""() => {
+        const dialog = document.querySelector('#sce-device-editor');
+        const shown = dialog.querySelector('.sce-format-preview');
+        const list = dialog.querySelector('.sce-values');
+        const box = dialog.getBoundingClientRect();
+        return {before: !!(shown.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
+                top: Math.round(box.top), bottom: Math.round(box.bottom), height: window.innerHeight};
+    }""")
+    check("the preview sits above the name list, so it stays in view while the list scrolls", layout["before"],
+          json.dumps(layout))
+    check("the control editor stays inside the window after its names arrive",
+          layout["top"] >= 0 and layout["bottom"] <= layout["height"], json.dumps(layout))
 
     cancel_editor()
     show_editor(job)
@@ -1192,6 +1204,10 @@ def run_probe():
         rows = page.locator("#sce-presets .sce-preset-row[data-group=readouts]")
         # the popup opens with the filter on: what this system lacks is left out, and counted beside the filter
         all_rows = page.locator("#sce-presets .sce-preset-row")
+        fits = page.evaluate("""() => { const b = document.querySelector('#sce-presets').getBoundingClientRect();
+            return {top: Math.round(b.top), bottom: Math.round(b.bottom), height: window.innerHeight}; }""")
+        check("the presets popup stays inside the window after its list arrives",
+              fits["top"] >= 0 and fits["bottom"] <= fits["height"], json.dumps(fits))
         hidden_note = page.locator("#sce-presets .sce-hidden-count")
         check("the presets popup opens showing only what this system has",
               page.locator("#sce-presets .sce-filter input").is_checked() and rows.count() == 2
@@ -1209,6 +1225,11 @@ def run_probe():
         check("a preset's description names where it comes from", desc.startswith("This system"), "desc=%r" % desc)
         show_all_presets()
         check("with the filter off the popup counts nothing as left out", not hidden_note.is_visible())
+        page.wait_for_timeout(200)
+        fits_all = page.evaluate("""() => { const b = document.querySelector('#sce-presets').getBoundingClientRect();
+            return {top: Math.round(b.top), bottom: Math.round(b.bottom), height: window.innerHeight}; }""")
+        check("the presets popup stays inside the window when the filter makes its list longer",
+              fits_all["top"] >= 0 and fits_all["bottom"] <= fits_all["height"], json.dumps(fits_all))
         check("presets modal lists three readout rows", rows.count() == 3, "rows=%d" % rows.count())
         cpu = rows.filter(has_text="CPU temperature")
         throttle = rows.filter(has_text="Throttling")

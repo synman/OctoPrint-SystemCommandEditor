@@ -100,7 +100,8 @@ a click inserts one at the caret.
   turned into `_`: `my-sensor` is `temp_my_sensor`. When two items would share a name, the later one gets `_2`,
   `_3` and so on, so that `temp_<item>_target` never collides with another name.
 - A Format that names anything else is refused: a name not in the list, `{value}`, a conversion such as `!r`, or
-  a number format on a text value. The editor shows `Cannot use` with the field as written.
+  a number format on a text value. The editor shows `Cannot use` with the field as written, and the row in the
+  menu stays blank until the Format is fixed. A misspelled temperature name is still a name, so it shows a dash.
 
 The item names are OctoPrint's: `tool0`, `bed`, `chamber`, or any item a plugin adds. The list also names each
 heater the printer profile has, so a heater the printer reports nothing for shows a dash.
@@ -140,7 +141,8 @@ The presets come from these sources. These are sources, not the popup's headings
 - **Webcam services**: one switch for each known webcam or stream service. A service that is not on this system
   is marked as not detected. A service that needs passwordless sudo says so in its note.
 - **OctoPrint**: a Connection switch, current job commands (pause, resume, cancel), printer commands (home, cool
-  down, emergency stop), a G-code macro, a custom event, and a webcam snapshot link when a snapshot URL is set.
+  down, emergency stop), one temperature readout per heater, a Printer value readout to start any other printer
+  readout from, a G-code macro, a custom event, and a webcam snapshot link when a snapshot URL is set.
 - **Plugins**: presets from each of these plugins that is installed and enabled: PSU Control, TP-Link Smartplug,
   Tasmota, OctoRelay, GPIO Control, USB Relay Control, Better Grbl Support, and MQTT.
 
