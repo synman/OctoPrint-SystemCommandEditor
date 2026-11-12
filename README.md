@@ -80,9 +80,10 @@ control's type and on what is set up:
 - **Printer values** reads the printer's own values, such as state, progress and temperatures. It is listed for
   readouts and actions only, and it saves `read` with `printer: values`. The names of the values appear under
   Format, and an empty Format saves `{state}`.
-- A read that a plugin or another printer read already sets appears as a fourth pick. The pick is labelled with
-  the read's own text, the same text the **Reads** line shows. The Grbl preset's read, `{"plugin": "bettergrblsupport", "helper": "state"}`, shows as `bettergrblsupport: state`. The read is kept
-  as it was saved.
+- A read that a preset set up through another plugin, or another printer read, appears as a fourth pick. The pick
+  is labelled with the read's own text, the same text the **Reads** line shows: the Better Grbl Support preset's
+  read, `{"plugin": "bettergrblsupport", "helper": "state", "field": "state"}`, shows as
+  `bettergrblsupport: state`. The read is kept as it was saved.
 
 Tick **Include in live updates** to have the control refresh with the live updates. Untick it to save
 `live: false`, which skips the control in live updates. The tick is shown for every source but a status command.

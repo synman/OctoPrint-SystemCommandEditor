@@ -1040,19 +1040,25 @@ def values_more_checks():
               "values calls in one refresh window=%d" % ticks)
         cancel_editor()
 
-        # a Format that previews as nothing shows the word nothing; a Format with text hides it. An empty box previews
-        # as {state}, so it is not this case
-        show_editor(job)
-        page.wait_for_timeout(300)
-        page.fill("#sce-device-format", "zzz")
+        # the word nothing shows while the open's preview has not answered yet: the server always answers a usable
+        # Format with text (an empty box previews as {state}), so the wait is the one time the preview is empty. The
+        # open's preview is held here and released after the check; the answer's text then hides the word
+        before_held = len(held_previews)
+        show_editor({"id": "held", "type": "readout", "name": "Held", "read": {"printer": "values"},
+                     "format": "{temp_bed:.0f}"})
         page.wait_for_timeout(500)
         empty = page.locator("#sce-device-editor .sce-format-empty")
-        check("a Format that previews as nothing shows the word nothing",
-              empty.is_visible() and empty.inner_text().strip().lower() == "nothing", empty.inner_text())
-        page.fill("#sce-device-format", "{progress:.0f}%")
-        page.wait_for_timeout(500)
+        check("the Shows as block says nothing while its preview has not answered",
+              len(held_previews) > before_held and empty.is_visible()
+              and empty.inner_text().strip().lower() == "nothing", empty.inner_text())
+        for held_route, answer in held_previews[before_held:]:
+            held_route.fulfill(status=200, content_type="application/json", body=answer)
+        page.wait_for_timeout(400)
         check("a preview with text hides the word nothing",
-              not empty.is_visible() and page.locator("#sce-device-editor .sce-format-preview").inner_text() == "41%")
+              not empty.is_visible() and page.locator("#sce-device-editor .sce-format-preview").inner_text() == "HELD")
+        cancel_editor()
+        show_editor(job)
+        page.wait_for_timeout(300)
 
         # a refused Format marks the whole Shows as block; a usable one leaves it unmarked
         block = "#sce-device-editor .sce-format-shows"
@@ -1192,8 +1198,13 @@ def source_checks():
 
     OFFERS["mqtt"] = True
     new_control("Source mqtt", "readout", "mqtt")
+    check("picking MQTT topic on a new readout shows the State topic and JSON field and hides the status box",
+          page.is_visible("#sce-device-mqtt-state") and page.is_visible("#sce-device-mqtt-field")
+          and not page.is_visible("#sce-device-status"))
     page.fill("#sce-device-mqtt-state", "home/probe/state")
     page.fill("#sce-device-mqtt-field", "temp")
+    check("a readout on MQTT topic with a topic and no status command can be saved",
+          page.is_enabled("#sce-device-editor .modal-footer .btn-primary"))
     modal_done("#sce-device-editor")
 
     new_control("Source cleared", "readout", "mqtt")
@@ -1301,8 +1312,12 @@ def open_checks():
           "values=%d rows=%d" % (len(values_calls) - before, page.locator("#sce-device-editor .sce-value-row").count()))
     cancel_editor()
 
+    values_before, previews_before = len(values_calls), len(preview_calls)
     show_editor({"id": "sw_vals", "type": "switch", "name": "Switch values", "read": {"printer": "values"}})
     page.wait_for_timeout(400)
+    check("opening a saved switch on a printer values read makes no values and no preview call: a switch has no Format",
+          len(values_calls) == values_before and len(preview_calls) == previews_before,
+          "values=%d previews=%d" % (len(values_calls) - values_before, len(preview_calls) - previews_before))
     check("a saved switch on a printer values read opens with Printer values listed and selected",
           source_pick() == "values" and "Printer values" in source_options(), json.dumps(source_options()))
     values_before, previews_before = len(values_calls), len(preview_calls)
@@ -1444,6 +1459,7 @@ def open_checks():
     page.fill("#sce-device-mqtt-state", "home/probe/both")
     modal_done("#sce-device-editor")
     both = saved_device(save_settings() or {}, "Both") or {}
+    fit_checks()
     check("a control saves a read and no status when it is switched from a status command to MQTT topic",
           both.get("read") == {"mqtt": "home/probe/both"} and "status" not in both, json.dumps(both))
     OFFERS["mqtt"] = False
@@ -1487,6 +1503,26 @@ def empty_format_checks():
     check("a Printer values control picked with an empty Format previews as {state}",
           formats == ["{state}"], "previews=%s" % formats)
     cancel_editor()
+
+
+def fit_checks():
+    """The control editor stays inside the window when a Source pick adds rows, on a short window too."""
+    open_settings()
+    OFFERS["mqtt"] = True
+    kept = page.viewport_size
+    for height in (720, 600, 480):
+        page.set_viewport_size({"width": 1280, "height": height})
+        page.wait_for_timeout(300)
+        for source in ("mqtt", "values", "status"):
+            new_control("Fit probe", "readout", source)
+            page.wait_for_timeout(600)
+            box = page.evaluate("""() => { const r = document.querySelector('#sce-device-editor').getBoundingClientRect();
+                return {top: Math.round(r.top), bottom: Math.round(r.bottom), height: window.innerHeight}; }""")
+            check("the control editor stays inside a %d px window after picking %s" % (height, source),
+                  box["top"] >= 0 and box["bottom"] <= box["height"], json.dumps(box))
+            cancel_editor()
+    page.set_viewport_size(kept)
+    OFFERS["mqtt"] = False
 
 
 def run_probe():
