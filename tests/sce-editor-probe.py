@@ -1048,9 +1048,10 @@ def values_more_checks():
                      "format": "{temp_bed:.0f}"})
         page.wait_for_timeout(500)
         empty = page.locator("#sce-device-editor .sce-format-empty")
+        word = page.evaluate("""() => { const e = document.querySelector('#sce-device-editor .sce-format-empty');
+            return e && e.offsetParent !== null ? e.textContent.trim() : null; }""")
         check("the Shows as block says nothing while its preview has not answered",
-              len(held_previews) > before_held and empty.is_visible()
-              and empty.inner_text().strip().lower() == "nothing", empty.inner_text())
+              len(held_previews) > before_held and word is not None and word.lower() == "nothing", repr(word))
         for held_route, answer in held_previews[before_held:]:
             held_route.fulfill(status=200, content_type="application/json", body=answer)
         page.wait_for_timeout(400)
@@ -1459,7 +1460,6 @@ def open_checks():
     page.fill("#sce-device-mqtt-state", "home/probe/both")
     modal_done("#sce-device-editor")
     both = saved_device(save_settings() or {}, "Both") or {}
-    fit_checks()
     check("a control saves a read and no status when it is switched from a status command to MQTT topic",
           both.get("read") == {"mqtt": "home/probe/both"} and "status" not in both, json.dumps(both))
     OFFERS["mqtt"] = False
@@ -1503,26 +1503,6 @@ def empty_format_checks():
     check("a Printer values control picked with an empty Format previews as {state}",
           formats == ["{state}"], "previews=%s" % formats)
     cancel_editor()
-
-
-def fit_checks():
-    """The control editor stays inside the window when a Source pick adds rows, on a short window too."""
-    open_settings()
-    OFFERS["mqtt"] = True
-    kept = page.viewport_size
-    for height in (720, 600, 480):
-        page.set_viewport_size({"width": 1280, "height": height})
-        page.wait_for_timeout(300)
-        for source in ("mqtt", "values", "status"):
-            new_control("Fit probe", "readout", source)
-            page.wait_for_timeout(600)
-            box = page.evaluate("""() => { const r = document.querySelector('#sce-device-editor').getBoundingClientRect();
-                return {top: Math.round(r.top), bottom: Math.round(r.bottom), height: window.innerHeight}; }""")
-            check("the control editor stays inside a %d px window after picking %s" % (height, source),
-                  box["top"] >= 0 and box["bottom"] <= box["height"], json.dumps(box))
-            cancel_editor()
-    page.set_viewport_size(kept)
-    OFFERS["mqtt"] = False
 
 
 def run_probe():

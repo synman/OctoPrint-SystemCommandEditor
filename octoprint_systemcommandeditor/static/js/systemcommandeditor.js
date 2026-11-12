@@ -621,7 +621,7 @@ $(function () {
         self.isSwitch = ko.pureComputed(() => self.type() === "switch");
         self.showFormat = ko.pureComputed(() => self.type() === "readout" || self.type() === "action");
 
-        // a control that reads through another plugin or MQTT keeps its read as saved; its status is not edited
+        // the read the control was saved with: the Source pick builds the read to save from it (SceModel.source.buildRead)
         self.readCall = ko.observable(undefined);
         self.readText = ko.pureComputed(() => {
             const read = self.readCall();
