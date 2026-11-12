@@ -499,7 +499,8 @@ $(function () {
         );
 
         // --- the choice read: a choice command's control is read while the dialog is open, by its own ReadPlan ----------
-        // The plan is open for the control the command is on, while its role is choice and its read is not Printer values.
+        // The plan is open for the control the command is on, while its role is choice. A Printer values read opens it too,
+        // and ReadPlan never runs one, so it stays Not read yet.
         // Each reading call carries the value box as its one choice. The control is looked up from the id here, not
         // through selectedDevice, which a device change notifies after this subscriber runs.
         const plan = new window.SceModel.ReadPlan();
@@ -516,7 +517,7 @@ $(function () {
             const ready = !(source === "mqtt" && !String(control.read.mqtt || "").trim());
             return [source, live, ready];
         };
-        // opens the plan on the control when the role is choice and the read is not Printer values; closes it otherwise
+        // opens the plan on the control when the role is choice; closes it otherwise
         const syncPlan = () => {
             const control = self.role() === "choice" ? controlNow() : undefined;
             const wanted = control ? control.id : null;
