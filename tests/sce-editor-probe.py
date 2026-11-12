@@ -937,7 +937,172 @@ def values_checks():
           page.get_attribute("#sce-device-format", "placeholder") == "e.g. {value:.1f}%",
           "placeholder=%r" % page.get_attribute("#sce-device-format", "placeholder"))
     cancel_editor()
+    values_more_checks()
     open_settings()
+
+
+def values_more_checks():
+    """The values editor's reads and timer (an open read, a text row, a refresh that renames and re-answers, the close,
+    a control that is not printer values, a Duplicate), the Shows as word and block, and its layout. Each fixture this
+    changes is restored in the finally."""
+    saved_rows = copy.deepcopy(VALUE_ROWS)
+    saved_answers = copy.deepcopy(PREVIEW_ANSWERS)
+    job = {"id": "job", "type": "readout", "name": "Job", "read": {"printer": "values"}, "format": "{progress:.0f}%"}
+    load = {"id": "load", "type": "readout", "name": "Load", "status": "echo 38", "format": "{value:.1f}"}
+    try:
+        # the reading is cut to two decimals when the editor opens, not only on a refresh
+        VALUE_ROWS[1]["now"] = "57.123456"
+        show_editor(job)
+        page.wait_for_timeout(500)
+        rows = page.locator("#sce-device-editor .sce-value-row")
+        check("an editor that opens on printer values cuts a long number at once",
+              "57.12" in rows.nth(1).inner_text() and "57.123" not in rows.nth(1).inner_text(), rows.nth(1).inner_text())
+        cancel_editor()
+        VALUE_ROWS[1]["now"] = saved_rows[1]["now"]
+
+        # only a number reading is cut: a text row that looks like a long number shows as it is
+        VALUE_ROWS[0]["now"] = "1.23456"
+        show_editor(job)
+        page.wait_for_timeout(500)
+        check("a text reading that looks like a long number shows as it is",
+              "1.23456" in rows.nth(0).inner_text(), rows.nth(0).inner_text())
+        cancel_editor()
+        VALUE_ROWS[0]["now"] = saved_rows[0]["now"]
+
+        # a changed name, with the count of names unchanged, shows at the next refresh; the same refresh redraws the
+        # preview, and only the timer reaches it here, since the Format is not edited
+        show_editor(job)
+        page.wait_for_timeout(500)
+        VALUE_ROWS[0]["name"] = "stage"
+        PREVIEW_ANSWERS["{progress:.0f}%"] = {"text": "42%", "error": None}
+        page.wait_for_timeout(3500)
+        check("a changed name shows in its row at the next refresh, the count unchanged",
+              rows.count() == len(VALUE_ROWS) and "{stage}" in rows.nth(0).inner_text()
+              and "{state}" not in rows.nth(0).inner_text(), rows.nth(0).inner_text())
+        check("the refresh also redraws the preview: a changed answer shows with the Format unchanged",
+              page.locator("#sce-device-editor .sce-format-preview").inner_text() == "42%",
+              "preview=%r" % page.locator("#sce-device-editor .sce-format-preview").inner_text())
+        cancel_editor()
+        VALUE_ROWS[0]["name"] = saved_rows[0]["name"]
+        PREVIEW_ANSWERS["{progress:.0f}%"] = saved_answers["{progress:.0f}%"]
+
+        # after the editor closes no values call is made. onHidden stops the timer and the timer stops itself when the
+        # dialog is hidden: the two hold this together, so the check goes red only when both are cut
+        show_editor(job)
+        page.wait_for_timeout(300)
+        cancel_editor()
+        seen = len(values_calls)
+        page.wait_for_timeout(3800)
+        check("after the editor closes, no further values call is made", len(values_calls) == seen,
+              "calls after close=%d" % (len(values_calls) - seen))
+
+        # an open editor on a control that is not printer values makes no values call and no preview call on the timer
+        show_editor(load)
+        vseen, pseen = len(values_calls), len(preview_calls)
+        page.wait_for_timeout(3200)
+        check("an open editor on a control that is not printer values makes no values or preview call",
+              len(values_calls) == vseen and len(preview_calls) == pseen,
+              "values=%d preview=%d" % (len(values_calls) - vseen, len(preview_calls) - pseen))
+        cancel_editor()
+
+        # Duplicate hides this editor and opens the copy: the copy's editor makes one values call per refresh. The
+        # stop in onHidden and the stop at the head of startValues hold this together: an editor opened again inside
+        # one refresh would keep the old timer, so the check goes red only when both are cut
+        show_editor(job)
+        page.wait_for_timeout(300)
+        page.locator("#sce-device-editor .modal-footer .btn:has-text('Duplicate')").click()
+        wait_hidden("#sce-device-editor")
+        page.evaluate("""() => {
+            const owner = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'));
+            const devices = owner.devices();
+            owner.deviceEditor.show(devices[devices.length - 1]);
+        }""")
+        wait_visible("#sce-device-editor")
+        page.wait_for_timeout(300)
+        before = len(values_calls)
+        page.wait_for_timeout(3300)
+        ticks = len(values_calls) - before
+        check("a duplicated values control's editor makes one values call per refresh", ticks == 1,
+              "values calls in one refresh window=%d" % ticks)
+        cancel_editor()
+
+        # an empty Format shows the word nothing; a Format with text hides it
+        show_editor(job)
+        page.wait_for_timeout(300)
+        page.fill("#sce-device-format", "")
+        page.wait_for_timeout(500)
+        empty = page.locator("#sce-device-editor .sce-format-empty")
+        check("an empty preview shows the word nothing",
+              empty.is_visible() and empty.inner_text().strip().lower() == "nothing", empty.inner_text())
+        page.fill("#sce-device-format", "{progress:.0f}%")
+        page.wait_for_timeout(500)
+        check("a preview with text hides the word nothing",
+              not empty.is_visible() and page.locator("#sce-device-editor .sce-format-preview").inner_text() == "41%")
+
+        # a refused Format marks the whole Shows as block; a usable one leaves it unmarked
+        block = "#sce-device-editor .sce-format-shows"
+        page.fill("#sce-device-format", "{state:.0f}")
+        page.wait_for_timeout(500)
+        check("a refused Format marks the whole Shows as block", page.locator(block + ".sce-format-error").count() == 1)
+        page.fill("#sce-device-format", "{progress:.0f}%")
+        page.wait_for_timeout(500)
+        check("a usable Format leaves the Shows as block unmarked", page.locator(block + ".sce-format-error").count() == 0)
+        cancel_editor()
+
+        # layout, read from the page: twelve names, the first with a long reading
+        VALUE_ROWS[:] = [{"name": "n%d" % i, "kind": "text", "now": "%d" % i, "insert": "{n%d}" % i} for i in range(12)]
+        VALUE_ROWS[0]["now"] = "a long reading that would wrap in a narrow row " * 2
+        show_editor(job)
+        page.wait_for_timeout(500)
+        geo = page.evaluate("""() => {
+            const d = document.querySelector('#sce-device-editor');
+            const rows = d.querySelector('.sce-values-rows');
+            const head = d.querySelector('.sce-values-head');
+            const headBefore = Math.round(head.getBoundingClientRect().top);
+            rows.scrollTop = 60;
+            return {height: Math.round(rows.getBoundingClientRect().height),
+                    overflow: getComputedStyle(rows).overflowY,
+                    scrollable: rows.scrollHeight > rows.clientHeight, scrolled: rows.scrollTop,
+                    headBefore: headBefore, headAfter: Math.round(head.getBoundingClientRect().top)};
+        }""")
+        check("the names scroll in a bounded list under a heading that stays put",
+              geo["height"] <= 160 and geo["overflow"] in ("auto", "scroll") and geo["scrollable"]
+              and geo["scrolled"] > 0 and geo["headBefore"] == geo["headAfter"], json.dumps(geo))
+        line = page.evaluate("""() => {
+            const d = document.querySelector('#sce-device-editor');
+            const label = d.querySelector('.sce-format-shows-label').getBoundingClientRect();
+            const text = d.querySelector('.sce-format-preview');
+            const t = text.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const lines = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+            return {sameRow: label.top < t.bottom && t.top < label.bottom, lines: lines, text: text.innerText};
+        }""")
+        check("the Shows as label and its text sit on one line",
+              line["sameRow"] and line["lines"] == 1 and line["text"] == "41%", json.dumps(line))
+        page.fill("#sce-device-format", "{state:.0f}")
+        page.wait_for_timeout(500)
+        color = page.evaluate("() => getComputedStyle(document.querySelector('#sce-device-editor .sce-format-preview')).color")
+        check("a refused Format's text is red", color == "rgb(200, 0, 0)", "color=%s" % color)
+        edge = page.evaluate(
+            "() => getComputedStyle(document.querySelector('#sce-device-editor .sce-format-shows')).borderLeftColor")
+        check("a refused Format's Shows as block has a red edge", edge == "rgb(200, 0, 0)", "edge=%s" % edge)
+        one = page.evaluate("""() => {
+            const row = document.querySelector('#sce-device-editor .sce-value-row');
+            const now = row.querySelector('.sce-value-now');
+            const range = document.createRange();
+            range.selectNodeContents(now);
+            const lines = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+            return {lines: lines, inRow: now.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1};
+        }""")
+        check("a long reading stays on one line in its row", one["lines"] == 1 and one["inRow"], json.dumps(one))
+        cancel_editor()
+    finally:
+        VALUE_ROWS[:] = saved_rows
+        PREVIEW_ANSWERS.clear()
+        PREVIEW_ANSWERS.update(saved_answers)
+        if visible("#sce-device-editor"):
+            cancel_editor()
 
 
 def run_probe():
