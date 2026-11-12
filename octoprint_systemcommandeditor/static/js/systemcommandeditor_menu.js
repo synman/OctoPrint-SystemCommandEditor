@@ -505,7 +505,57 @@
         return {sections: sections, hidden: (rows || []).length - shown.length};
     }
 
+    // where a control's reading comes from: the editor's Source pick, and the read it saves. Pure: no DOM, no ko.
+    const sourcePick = {
+        sourceOf(read) {
+            if (read === undefined || read === null) return "status";
+            if (Object.prototype.hasOwnProperty.call(read, "mqtt")) return "mqtt";
+            if (read.printer === "values") return "values";
+            return "other";
+        },
+        hasFormat(type) {
+            return type === "readout" || type === "action";
+        },
+        choices(type, savedRead, offers, current) {
+            const saved = sourcePick.sourceOf(savedRead);
+            const list = ["status"];
+            if ((offers && offers.mqtt === true) || saved === "mqtt" || current === "mqtt") list.push("mqtt");
+            if (sourcePick.hasFormat(type) || current === "values") list.push("values");
+            if (saved === "other" || current === "other") list.push("other");
+            return list;
+        },
+        afterTypeChange(source, type) {
+            return source === "values" && !sourcePick.hasFormat(type) ? "status" : source;
+        },
+        buildRead(source, input, savedRead) {
+            if (source === "status") return undefined;
+            const saved = sourcePick.sourceOf(savedRead);
+            let read;
+            if (source === "mqtt") {
+                read = saved === "mqtt" ? Object.assign({}, savedRead) : {};
+                read.mqtt = String(input.topic || "").trim();
+                const field = String(input.field || "").trim();
+                if (field) read.field = field;
+                else delete read.field;
+            } else if (source === "values") {
+                read = saved === "values" ? Object.assign({}, savedRead) : {printer: "values"};
+            } else {
+                read = Object.assign({}, savedRead);
+            }
+            if (input.live === false) read.live = false;
+            else delete read.live;
+            return read;
+        },
+        formatToSave(source, type, format) {
+            if (!sourcePick.hasFormat(type)) return "";
+            const trimmed = String(format || "").trim();
+            if (trimmed) return trimmed;
+            return source === "values" ? "{state}" : "";
+        }
+    };
+
     const SceModel = {
+        source: sourcePick,
         PRESET_KINDS: PRESET_KINDS,
         presetKind: presetKind,
         presetAvailable: presetAvailable,

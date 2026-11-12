@@ -175,7 +175,7 @@ class SystemCommandEditorPlugin(
         return 11
 
     def get_api_commands(self):
-        return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"]}
+        return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": []}
 
     def on_api_command(self, command, data):
         if not Permissions.SYSTEM.can():
@@ -189,6 +189,10 @@ class SystemCommandEditorPlugin(
             return flask.jsonify(state_list(data.get("read"), self._plugin_manager))
         if command == "values":
             return flask.jsonify(values=self._value_rows())
+        if command == "offers":
+            # the same check harvest makes: the MQTT plugin is installed and enabled
+            info = self._plugin_manager.get_plugin_info("mqtt")
+            return flask.jsonify(mqtt=info is not None and bool(info.enabled))
         if command == "preview":
             pattern = data.get("format") if isinstance(data.get("format"), str) else ""
             text, error = format_values(pattern, printer_values(self._printer, self._heater_names()))

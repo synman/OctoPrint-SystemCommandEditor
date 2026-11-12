@@ -170,7 +170,7 @@ def test_get_reports_success_toast_when_turned_on(monkeypatch):
 
 def test_api_commands_declare_status_ids_and_presets():
     assert SystemCommandEditorPlugin().get_api_commands() == {
-        "status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"],
+        "status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": [],
     }
 
 
@@ -1360,3 +1360,38 @@ def test_migrating_from_v9_writes_nothing_when_no_control_reads_progress():
     plugin.on_settings_migrate(10, 9)
     assert not [call for call in plugin._settings.calls if call[0] in ("set", "global_set")]
 
+
+class DisabledMqtt:
+    """An MQTT plugin that is installed but switched off."""
+
+    def get_plugin_info(self, identifier, require_enabled=True):
+        return types.SimpleNamespace(implementation=object(), enabled=False)
+
+
+def test_offers_reports_mqtt_true_when_installed_and_enabled(monkeypatch):
+    allow(monkeypatch)
+    plugin = make_plugin(plugins={"mqtt": object()})
+    with request_context():
+        assert plugin.on_api_command("offers", {}).get_json() == {"mqtt": True}
+
+
+def test_offers_reports_mqtt_false_when_not_installed(monkeypatch):
+    allow(monkeypatch)
+    plugin = make_plugin()
+    with request_context():
+        assert plugin.on_api_command("offers", {}).get_json() == {"mqtt": False}
+
+
+def test_offers_reports_mqtt_false_when_installed_but_disabled(monkeypatch):
+    allow(monkeypatch)
+    plugin = make_plugin()
+    plugin._plugin_manager = DisabledMqtt()
+    with request_context():
+        assert plugin.on_api_command("offers", {}).get_json() == {"mqtt": False}
+
+
+def test_offers_is_denied_without_system_permission(monkeypatch):
+    deny(monkeypatch)
+    plugin = make_plugin(plugins={"mqtt": object()})
+    with request_context(), pytest.raises(Forbidden):
+        plugin.on_api_command("offers", {})

@@ -148,10 +148,14 @@ PREVIEW_ANSWERS = {
     "{progress:.0f}%": {"text": "41%", "error": None},
     "{state:.0f}": {"text": "", "error": "{state:.0f}"},
     "{temp_bed:.0f}": {"text": "HELD", "error": None},
+    "{state}": {"text": "Printing", "error": None},
 }
 # a preview for these formats is not answered until the probe releases it, so an older answer can arrive late
 HELD_PREVIEWS = {"{temp_bed:.0f}"}
 held_previews = []
+# the offers call the editor makes when it opens: what the probe answers (MQTT installed or not) and the calls it saw
+OFFERS = {"mqtt": False}
+offers_calls = []
 state = {"base": None, "current": None}
 page = None
 
@@ -216,6 +220,10 @@ def handle_presets(route, request):
         else:
             answer = {"source": "free", "states": []}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+        return
+    if body.get("command") == "offers":
+        offers_calls.append(copy.deepcopy(body))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(OFFERS))
         return
     if body.get("command") == "values":
         values_calls.append(copy.deepcopy(body))
@@ -1003,6 +1011,12 @@ def values_more_checks():
         check("an open editor on a control that is not printer values makes no values or preview call",
               len(values_calls) == vseen and len(preview_calls) == pseen,
               "values=%d preview=%d" % (len(values_calls) - vseen, len(preview_calls) - pseen))
+        # typing in such a control's Format starts the 300 ms preview wait, which must send nothing for it
+        pseen = len(preview_calls)
+        page.fill("#sce-device-format", "{value:.2f}")
+        page.wait_for_timeout(700)
+        check("typing in the Format of a control that is not printer values sends no preview call",
+              len(preview_calls) == pseen, "preview=%d" % (len(preview_calls) - pseen))
         cancel_editor()
 
         # Duplicate hides this editor and opens the copy: the copy's editor makes one values call per refresh. The
@@ -1026,13 +1040,14 @@ def values_more_checks():
               "values calls in one refresh window=%d" % ticks)
         cancel_editor()
 
-        # an empty Format shows the word nothing; a Format with text hides it
+        # a Format that previews as nothing shows the word nothing; a Format with text hides it. An empty box previews
+        # as {state}, so it is not this case
         show_editor(job)
         page.wait_for_timeout(300)
-        page.fill("#sce-device-format", "")
+        page.fill("#sce-device-format", "zzz")
         page.wait_for_timeout(500)
         empty = page.locator("#sce-device-editor .sce-format-empty")
-        check("an empty preview shows the word nothing",
+        check("a Format that previews as nothing shows the word nothing",
               empty.is_visible() and empty.inner_text().strip().lower() == "nothing", empty.inner_text())
         page.fill("#sce-device-format", "{progress:.0f}%")
         page.wait_for_timeout(500)
@@ -1103,6 +1118,375 @@ def values_more_checks():
         PREVIEW_ANSWERS.update(saved_answers)
         if visible("#sce-device-editor"):
             cancel_editor()
+
+
+def source_options():
+    return page.evaluate("() => Array.from(document.querySelectorAll('#sce-device-source option')).map(o => o.textContent.trim())")
+
+
+def source_pick():
+    return page.eval_on_selector("#sce-device-source", "e => e.value")
+
+
+def new_control(name, kind, source=None):
+    """Opens Add control, names it, sets its Type and, when given, its Source; the editor stays open."""
+    page.get_by_role("button", name="Add control").click()
+    wait_visible("#sce-device-editor")
+    page.fill("#sce-device-name", name)
+    page.select_option("#sce-device-type", kind)
+    page.wait_for_timeout(300)
+    if source is not None:
+        page.select_option("#sce-device-source", source)
+        page.wait_for_timeout(200)
+
+
+def saved_device(body, name):
+    plugin = ((body or {}).get("plugins") or {}).get("systemcommandeditor") or {}
+    return next((d for d in plugin.get("devices") or [] if d.get("name") == name), None)
+
+
+def source_checks():
+    """The Source pick of a control: what it lists per type and offers, the read each pick saves, the live tick, the
+    JSON field, Printer values with its {state} default, and a type change that takes a values pick back to status."""
+    open_settings()
+    OFFERS["mqtt"] = True
+    new_control("Source probe", "switch")
+    page.wait_for_timeout(400)
+    switch_opts = source_options()
+    check("a new switch lists Shell status command and MQTT topic, not Printer values",
+          switch_opts == ["Shell status command", "MQTT topic"], json.dumps(switch_opts))
+    page.select_option("#sce-device-type", "readout")
+    page.wait_for_timeout(300)
+    readout_opts = source_options()
+    check("a new readout lists Shell status command, MQTT topic and Printer values",
+          readout_opts == ["Shell status command", "MQTT topic", "Printer values"], json.dumps(readout_opts))
+    check("a new control opens on Shell status command, with the live tick on the status box, not shown",
+          source_pick() == "status" and not page.is_visible("#sce-device-live")
+          and page.is_visible("#sce-device-status"), source_pick())
+    cancel_editor()
+
+    OFFERS["mqtt"] = False
+    new_control("Source probe", "readout")
+    page.wait_for_timeout(400)
+    check("with MQTT not offered, a new readout does not list MQTT topic",
+          source_options() == ["Shell status command", "Printer values"], json.dumps(source_options()))
+    cancel_editor()
+
+    show_editor({"id": "source_saved", "type": "switch", "name": "Source saved", "read": {"mqtt": "home/saved/state"}})
+    page.wait_for_timeout(400)
+    check("with MQTT not offered, a saved MQTT control still lists MQTT topic, selected",
+          "MQTT topic" in source_options() and source_pick() == "mqtt", json.dumps(source_options()))
+    check("an MQTT pick hides the status box and shows the State topic and JSON field",
+          not page.is_visible("#sce-device-status") and page.is_visible("#sce-device-mqtt-state")
+          and page.is_visible("#sce-device-mqtt-field"))
+    cancel_editor()
+
+    OFFERS["mqtt"] = True
+    show_editor({"id": "source_plugin", "type": "readout", "name": "Source plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read"}, "format": "{value}"})
+    page.wait_for_timeout(400)
+    plugin_opts = source_options()
+    check("a readout on a plugin read lists it as a fourth, selected pick",
+          len(plugin_opts) == 4 and source_pick() == "other", json.dumps(plugin_opts) + " " + source_pick())
+    cancel_editor()
+
+    OFFERS["mqtt"] = True
+    new_control("Source mqtt", "readout", "mqtt")
+    page.fill("#sce-device-mqtt-state", "home/probe/state")
+    page.fill("#sce-device-mqtt-field", "temp")
+    modal_done("#sce-device-editor")
+
+    new_control("Source cleared", "readout", "mqtt")
+    page.fill("#sce-device-mqtt-state", "home/probe/cleared")
+    page.fill("#sce-device-mqtt-field", "temp")
+    page.fill("#sce-device-mqtt-field", "")
+    modal_done("#sce-device-editor")
+
+    new_control("Source unticked", "readout", "mqtt")
+    page.fill("#sce-device-mqtt-state", "home/probe/live")
+    page.uncheck("#sce-device-live")
+    modal_done("#sce-device-editor")
+
+    new_control("Source ticked", "readout", "mqtt")
+    page.fill("#sce-device-mqtt-state", "home/probe/ticked")
+    page.uncheck("#sce-device-live")
+    page.check("#sce-device-live")
+    modal_done("#sce-device-editor")
+
+    new_control("Source values", "readout", "values")
+    page.wait_for_timeout(1500)
+    check("picking Printer values on a new readout lists its names",
+          page.locator("#sce-device-editor .sce-value-row").count() == len(VALUE_ROWS),
+          "rows=%d" % page.locator("#sce-device-editor .sce-value-row").count())
+    modal_done("#sce-device-editor")
+
+    new_control("Source type", "readout", "values")
+    page.select_option("#sce-device-type", "switch")
+    page.wait_for_timeout(300)
+    check("changing a values control's Type to Switch sets Source back to Shell status command",
+          source_pick() == "status" and page.is_visible("#sce-device-status"), source_pick())
+    cancel_editor()
+
+    body = save_settings() or {}
+    mqtt_device = saved_device(body, "Source mqtt") or {}
+    check("picking MQTT topic, a topic and a field saves read mqtt and field, and no status",
+          mqtt_device.get("read") == {"mqtt": "home/probe/state", "field": "temp"} and "status" not in mqtt_device,
+          json.dumps(mqtt_device))
+    check("clearing the JSON field saves no field",
+          (saved_device(body, "Source cleared") or {}).get("read") == {"mqtt": "home/probe/cleared"},
+          json.dumps(saved_device(body, "Source cleared")))
+    check("unticking live saves live false in the read",
+          (saved_device(body, "Source unticked") or {}).get("read") == {"mqtt": "home/probe/live", "live": False},
+          json.dumps(saved_device(body, "Source unticked")))
+    check("ticking live again removes live from the read",
+          (saved_device(body, "Source ticked") or {}).get("read") == {"mqtt": "home/probe/ticked"},
+          json.dumps(saved_device(body, "Source ticked")))
+    values_device = saved_device(body, "Source values") or {}
+    check("Printer values on a readout with an empty Format saves format {state}",
+          values_device.get("read") == {"printer": "values"} and values_device.get("format") == "{state}",
+          json.dumps(values_device))
+    OFFERS["mqtt"] = False
+
+
+def open_saved(device):
+    """Opens the editor on a saved control and keeps the Deferred's answer in window._sceSaved for Done."""
+    page.evaluate("""(d) => { window._sceSaved = undefined;
+        ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).deviceEditor.show(d)
+            .then((r) => { window._sceSaved = r; }); }""", device)
+    wait_visible("#sce-device-editor")
+    page.wait_for_timeout(400)
+
+
+def done_saved():
+    # the editor's promise answers through jQuery's Deferred, whose then runs a tick after Done: wait for it
+    modal_done("#sce-device-editor")
+    page.wait_for_function("() => window._sceSaved !== undefined", timeout=3000)
+    return page.evaluate("() => window._sceSaved")
+
+
+def open_counts(device):
+    """Opens the editor on a control and returns the values calls it made and the Formats of its preview calls."""
+    values_before, previews_before = len(values_calls), len(preview_calls)
+    show_editor(device)
+    page.wait_for_timeout(1200)
+    return len(values_calls) - values_before, [c.get("format") for c in preview_calls[previews_before:]]
+
+
+def open_checks():
+    """Opening a control loads the whole control once: one values and one preview call for a printer values control,
+    the preview carrying that control's own Format; none for another control. A change made afterwards still loads at
+    once. Saved reads survive Done, the fourth pick's label is its read's text, and the status and read are not both
+    saved."""
+    open_settings()
+    OFFERS["mqtt"] = False
+    values_n, formats = open_counts({"id": "fmt_a", "type": "readout", "name": "Fmt A",
+                                     "read": {"printer": "values"}, "format": "{progress:.0f}%"})
+    check("opening a printer values control makes one values call and one preview call with its own Format",
+          values_n == 1 and formats == ["{progress:.0f}%"], "values=%d previews=%s" % (values_n, formats))
+    cancel_editor()
+    values_n, formats = open_counts({"id": "fmt_b", "type": "readout", "name": "Fmt B",
+                                     "read": {"printer": "values"}, "format": "{state}"})
+    check("opening a second values control sends no preview with the first control's Format",
+          values_n == 1 and formats == ["{state}"], "values=%d previews=%s" % (values_n, formats))
+    cancel_editor()
+    values_n, formats = open_counts({"id": "plain_status", "type": "readout", "name": "Plain status",
+                                     "status": "echo ok"})
+    check("opening a control that is not printer values makes no values and no preview call",
+          values_n == 0 and formats == [], "values=%d previews=%s" % (values_n, formats))
+    before = len(values_calls)
+    page.select_option("#sce-device-source", "values")
+    page.wait_for_timeout(400)
+    check("picking Printer values on an open control sends its values call at once and lists its names",
+          len(values_calls) - before == 1 and page.locator("#sce-device-editor .sce-value-row").count() == len(VALUE_ROWS),
+          "values=%d rows=%d" % (len(values_calls) - before, page.locator("#sce-device-editor .sce-value-row").count()))
+    cancel_editor()
+
+    show_editor({"id": "sw_vals", "type": "switch", "name": "Switch values", "read": {"printer": "values"}})
+    page.wait_for_timeout(400)
+    check("a saved switch on a printer values read opens with Printer values listed and selected",
+          source_pick() == "values" and "Printer values" in source_options(), json.dumps(source_options()))
+    values_before, previews_before = len(values_calls), len(preview_calls)
+    page.select_option("#sce-device-type", "readout")
+    page.wait_for_timeout(400)
+    check("changing that control's Type to Readout lists its names at once, with one values call",
+          page.locator("#sce-device-editor .sce-value-row").count() == len(VALUE_ROWS)
+          and len(values_calls) - values_before == 1, "values=%d" % (len(values_calls) - values_before))
+    cancel_editor()
+    show_editor({"id": "type_status", "type": "readout", "name": "Type status", "status": "echo ok"})
+    page.wait_for_timeout(400)
+    values_before, previews_before = len(values_calls), len(preview_calls)
+    page.select_option("#sce-device-type", "switch")
+    page.wait_for_timeout(1200)
+    check("a Type change on a Shell status control makes no values and no preview call",
+          len(values_calls) == values_before and len(preview_calls) == previews_before,
+          "values=%d previews=%d" % (len(values_calls) - values_before, len(preview_calls) - previews_before))
+    cancel_editor()
+
+    # the control open before carries its state into the next show(): each order below must still load the new one once
+    show_editor({"id": "before_status", "type": "readout", "name": "Before status", "status": "echo ok"})
+    cancel_editor()
+    values_n, formats = open_counts({"id": "after_status", "type": "readout", "name": "After status",
+                                     "read": {"printer": "values"}, "format": "{progress:.0f}%"})
+    check("a values readout opened right after a Shell status readout makes one values call and one preview with its own Format",
+          values_n == 1 and formats == ["{progress:.0f}%"], "values=%d previews=%s" % (values_n, formats))
+    cancel_editor()
+
+    show_editor({"id": "before_mqtt", "type": "readout", "name": "Before MQTT", "read": {"mqtt": "home/b/state"}})
+    cancel_editor()
+    values_n, formats = open_counts({"id": "after_mqtt", "type": "readout", "name": "After MQTT",
+                                     "read": {"printer": "values"}, "format": "{state}"})
+    check("a values readout opened right after an MQTT control makes one values call and one preview with its own Format",
+          values_n == 1 and formats == ["{state}"], "values=%d previews=%s" % (values_n, formats))
+    cancel_editor()
+
+    show_editor({"id": "before_switch", "type": "switch", "name": "Before switch", "read": {"printer": "values"}})
+    cancel_editor()
+    values_n, formats = open_counts({"id": "after_switch", "type": "readout", "name": "After switch",
+                                     "read": {"printer": "values"}, "format": "{progress:.0f}%"})
+    check("a values readout opened right after a values switch makes one values call and one preview with its own Format",
+          values_n == 1 and formats == ["{progress:.0f}%"], "values=%d previews=%s" % (values_n, formats))
+    cancel_editor()
+
+    # finding 2: a Format typed and closed inside the 300 ms preview wait must not send a preview after the next open
+    show_editor({"id": "timer_a", "type": "readout", "name": "Timer A", "read": {"printer": "values"}, "format": "{progress:.0f}%"})
+    page.wait_for_timeout(400)
+    before = len(preview_calls)
+    page.fill("#sce-device-format", "{state}")
+    page.evaluate("""(d) => { const e = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).deviceEditor;
+        e.cancel(); e.show(d); }""", {"id": "timer_c", "type": "readout", "name": "Timer C",
+                                      "read": {"printer": "values"}, "format": "{progress:.0f}%"})
+    wait_visible("#sce-device-editor")
+    page.wait_for_timeout(1000)
+    formats = [c.get("format") for c in preview_calls[before:]]
+    check("a Format typed and closed at once does not send a second preview after another values control opens",
+          formats == ["{progress:.0f}%"], "previews=%s" % formats)
+    cancel_editor()
+
+    # finding 3: a late answer for a closed control lands while a Shell status control is open; a values pick on that
+    # control must not show it. Without the open's sequence step the late answer is kept and shows.
+    a0 = len(held_previews)
+    show_editor({"id": "late_a", "type": "readout", "name": "Late A", "read": {"printer": "values"}, "format": "{temp_bed:.0f}"})
+    page.wait_for_timeout(300)
+    cancel_editor()
+    show_editor({"id": "late_status", "type": "readout", "name": "Late status", "status": "echo ok"})
+    page.wait_for_timeout(300)
+    page.fill("#sce-device-format", "{temp_bed:.0f}")
+    page.wait_for_timeout(300)
+    for held_route, answer in held_previews[a0:]:
+        held_route.fulfill(status=200, content_type="application/json", body=answer)
+    del held_previews[a0:]
+    page.wait_for_timeout(300)
+    page.select_option("#sce-device-source", "values")
+    page.wait_for_timeout(400)
+    shown = page.locator("#sce-device-editor .sce-format-preview").inner_text()
+    check("a late answer for a closed control does not show on a values pick made on a control opened after it",
+          shown == "", "shown=%r" % shown)
+    for held_route, answer in held_previews[a0:]:
+        held_route.fulfill(status=200, content_type="application/json", body=answer)
+    del held_previews[a0:]
+    page.wait_for_timeout(300)
+    cancel_editor()
+
+    OFFERS["mqtt"] = True
+    open_saved({"id": "field_saved", "type": "switch", "name": "Field saved",
+                "read": {"mqtt": "home/f/state", "field": "temp"}})
+    check("a saved MQTT control shows its field in the JSON field box",
+          page.input_value("#sce-device-mqtt-field") == "temp", page.input_value("#sce-device-mqtt-field"))
+    check("Done with nothing changed saves the same MQTT read",
+          (done_saved() or {}).get("read") == {"mqtt": "home/f/state", "field": "temp"})
+
+    open_saved({"id": "live_off", "type": "readout", "name": "Live off",
+                "read": {"mqtt": "home/l/state", "live": False}})
+    check("a control whose read has live false opens with the tick off", not page.is_checked("#sce-device-live"))
+    check("Done with nothing changed keeps live false in the read",
+          (done_saved() or {}).get("read") == {"mqtt": "home/l/state", "live": False})
+
+    open_saved({"id": "mq_extra", "type": "switch", "name": "Extra key", "read": {"mqtt": "home/e/state", "qos": 1}})
+    page.fill("#sce-device-mqtt-state", "home/e/new")
+    check("an MQTT read's unknown key survives an edit of its topic",
+          (done_saved() or {}).get("read") == {"mqtt": "home/e/new", "qos": 1})
+
+    open_saved({"id": "plug_whole", "type": "readout", "name": "Plugin whole",
+                "read": {"plugin": "probe", "helper": "probe_read", "n": 2}, "format": "{value}"})
+    page.uncheck("#sce-device-live")
+    check("a plugin read saved whole, with unticking live adding only live false",
+          (done_saved() or {}).get("read") == {"plugin": "probe", "helper": "probe_read", "n": 2, "live": False})
+
+    open_saved({"id": "plug_label", "type": "readout", "name": "Plugin label",
+                "read": {"plugin": "probe", "helper": "probe_read"}})
+    labels = page.evaluate("""() => { const opts = document.querySelectorAll('#sce-device-source option');
+        const line = document.querySelector('#sce-device-editor .sce-read-line');
+        return {last: opts[opts.length - 1].textContent.trim(), line: line ? line.textContent.trim() : null,
+                shown: !!line && line.offsetParent !== null}; }""")
+    check("the fourth pick is labelled with the read's text, and the Reads line shows it",
+          labels["last"] == labels["line"] and labels["shown"] and labels["last"] != "", json.dumps(labels))
+    cancel_editor()
+    open_saved({"id": "mq_nread", "type": "switch", "name": "MQTT no read line", "read": {"mqtt": "home/n/state"}})
+    check("the Reads line is not shown for MQTT topic", not page.is_visible("#sce-device-editor .sce-read-line"))
+    cancel_editor()
+    open_saved({"id": "vals_nread", "type": "readout", "name": "Values no read line", "read": {"printer": "values"}})
+    check("the Reads line is not shown for Printer values", not page.is_visible("#sce-device-editor .sce-read-line"))
+    cancel_editor()
+
+    OFFERS["mqtt"] = False
+    open_saved({"id": "mq_kept", "type": "switch", "name": "MQTT kept", "read": {"mqtt": "home/k/state"}})
+    page.select_option("#sce-device-source", "status")
+    page.wait_for_timeout(300)
+    listed = source_options()
+    check("with MQTT not offered, picking Shell status command keeps MQTT topic in the list",
+          "MQTT topic" in listed, json.dumps(listed))
+    cancel_editor()
+
+    OFFERS["mqtt"] = True
+    new_control("Both", "readout")
+    page.fill("#sce-device-status", "echo hi")
+    page.select_option("#sce-device-source", "mqtt")
+    page.fill("#sce-device-mqtt-state", "home/probe/both")
+    modal_done("#sce-device-editor")
+    both = saved_device(save_settings() or {}, "Both") or {}
+    check("a control saves a read and no status when it is switched from a status command to MQTT topic",
+          both.get("read") == {"mqtt": "home/probe/both"} and "status" not in both, json.dumps(both))
+    OFFERS["mqtt"] = False
+
+
+def empty_format_checks():
+    """What "Shows as" shows is what the menu shows for the control as saved: a printer values control with an empty
+    Format previews as {state}, a typed Format previews as typed, and clearing the box goes back to {state}."""
+    open_settings()
+    OFFERS["mqtt"] = False
+    before = len(preview_calls)
+    show_editor({"id": "empty_fmt", "type": "readout", "name": "Empty format", "read": {"printer": "values"}})
+    page.wait_for_timeout(1200)
+    formats = [c.get("format") for c in preview_calls[before:]]
+    shown = page.locator("#sce-device-editor .sce-format-preview").inner_text()
+    check("a printer values readout opened with no Format previews as {state}, and Shows as shows that answer",
+          formats == ["{state}"] and shown == "Printing", "previews=%s shown=%r" % (formats, shown))
+
+    before = len(preview_calls)
+    page.fill("#sce-device-format", "{progress:.0f}%")
+    page.wait_for_timeout(1000)
+    formats = [c.get("format") for c in preview_calls[before:]]
+    shown = page.locator("#sce-device-editor .sce-format-preview").inner_text()
+    check("a typed Format is the one previewed, and Shows as shows its answer",
+          formats == ["{progress:.0f}%"] and shown == "41%", "previews=%s shown=%r" % (formats, shown))
+
+    before = len(preview_calls)
+    page.fill("#sce-device-format", "")
+    page.wait_for_timeout(1000)
+    formats = [c.get("format") for c in preview_calls[before:]]
+    shown = page.locator("#sce-device-editor .sce-format-preview").inner_text()
+    # a refresh tick may fall in this window and send the same request again, so the calls are judged by content
+    check("clearing the Format box previews as {state} again",
+          formats != [] and set(formats) == {"{state}"} and shown == "Printing", "previews=%s shown=%r" % (formats, shown))
+    cancel_editor()
+
+    before = len(preview_calls)
+    new_control("Picked empty", "readout", "values")
+    page.wait_for_timeout(1000)
+    formats = [c.get("format") for c in preview_calls[before:]]
+    check("a Printer values control picked with an empty Format previews as {state}",
+          formats == ["{state}"], "previews=%s" % formats)
+    cancel_editor()
 
 
 def run_probe():
@@ -2111,6 +2495,9 @@ def run_probe():
 
         list_ops_checks()
         format_checks()
+        source_checks()
+        open_checks()
+        empty_format_checks()
         values_checks()
 
         browser.close()

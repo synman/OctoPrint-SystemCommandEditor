@@ -69,6 +69,24 @@ A control's state comes from one of two places:
 - a **status command**, a shell command that the server runs
 - a **read**, which asks a plugin, an MQTT topic or the printer
 
+When you add or edit a control, the **Source** box picks where its state comes from. The list depends on the
+control's type and on what is set up:
+
+- **Shell status command** uses the status command box. It saves `status`.
+- **MQTT topic** reads a state topic from the MQTT plugin. It is listed only while that plugin is installed and
+  enabled. A control already set to an MQTT topic keeps it listed. Type the topic in **State topic**. The
+  optional **JSON field** reads one field of a JSON payload. It saves `read` with `mqtt`, and with `field` when
+  the box is filled.
+- **Printer values** reads the printer's own values, such as state, progress and temperatures. It is listed for
+  readouts and actions only, and it saves `read` with `printer: values`. The names of the values appear under
+  Format, and an empty Format saves `{state}`.
+- A read that a plugin or another printer read already sets appears as a fourth pick. The pick is labelled with
+  the read's own text, the same text the **Reads** line shows. The Grbl preset's read, `{"plugin": "bettergrblsupport", "helper": "state"}`, shows as `bettergrblsupport: state`. The read is kept
+  as it was saved.
+
+Tick **Include in live updates** to have the control refresh with the live updates. Untick it to save
+`live: false`, which skips the control in live updates. The tick is shown for every source but a status command.
+
 For a switch, the output is checked against an **On pattern** and an **Off pattern**, both regular expressions.
 The first pattern that matches decides the state. If neither pattern matches, the state is unknown. With no
 patterns, exit code 0 means on and any other exit code means off.

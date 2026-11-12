@@ -593,6 +593,8 @@ $(function () {
         const self = this;
 
         self._deferred = undefined;
+        // true while show() sets a whole control: the change handlers below stay quiet until it is set
+        self._loading = false;
         self._original = ko.observable(undefined);
 
         self.editing = ko.observable(false);
@@ -626,13 +628,29 @@ $(function () {
             if (!read) return "";
             return read.mqtt ? "MQTT: " + read.mqtt : window.SceModel.describeRun(read);
         });
-        self.hasRead = ko.pureComputed(() => !!self.readCall());
+        // the Source pick: status, mqtt, values or other. The saved read stays in readCall; the pick decides what is shown
+        self.source = ko.observable("status");
+        self.isStatus = ko.pureComputed(() => self.source() === "status");
+        self.hasRead = ko.pureComputed(() => self.source() !== "status");
+        self.isOtherRead = ko.pureComputed(() => self.source() === "other");
         // an MQTT read's state topic is editable; saved back as read.mqtt
-        self.isMqttRead = ko.pureComputed(() => !!self.readCall() && self.readCall().mqtt !== undefined);
+        self.isMqttRead = ko.pureComputed(() => self.source() === "mqtt");
         self.mqttStateTopic = ko.observable("");
+        self.mqttField = ko.observable("");
+        self.liveTick = ko.observable(true);
+        self.sourceChoices = ko.pureComputed(() => {
+            const labels = {
+                status: gettext("Shell status command"),
+                mqtt: gettext("MQTT topic"),
+                values: gettext("Printer values"),
+                other: self.readText()
+            };
+            return window.SceModel.source.choices(self.type(), self.readCall(), owner.offers(), self.source())
+                .map((id) => ({value: id, label: labels[id]}));
+        });
 
         // a control whose read is the printer values lists the names its format can use, with a preview of the format
-        self.isValuesRead = ko.pureComputed(() => !!self.readCall() && self.readCall().printer === "values");
+        self.isValuesRead = ko.pureComputed(() => self.source() === "values");
         self.showValues = ko.pureComputed(() => self.showFormat() && self.isValuesRead());
         self.valueRows = ko.observableArray([]);
         self.previewText = ko.observable("");
@@ -653,7 +671,7 @@ $(function () {
 
         self.nameError = ko.pureComputed(() => (self.name().trim() ? "" : gettext("A name is required.")));
         self.statusError = ko.pureComputed(() => {
-            if (self.type() !== "readout" || self.readCall()) return "";
+            if (self.type() !== "readout" || !self.isStatus()) return "";
             return self.status().trim() ? "" : gettext("A status command is required for a readout.");
         });
         self.mqttError = ko.pureComputed(() => {
@@ -672,19 +690,18 @@ $(function () {
                 icon_color: self.iconColor(),
                 icon_invert: self.iconInvert() || undefined
             };
-            if (self.isMqttRead()) {
-                // keep the read's other keys, such as a JSON "field" set in config.yaml
-                device.read = _.extend({}, self.readCall(), {mqtt: self.mqttStateTopic().trim()});
-            } else if (self.readCall()) {
-                device.read = self.readCall();
-            } else {
-                device.status = self.status().trim();
-            }
+            // the read to save follows the Source pick; undefined means a shell status command
+            const read = window.SceModel.source.buildRead(self.source(), {
+                topic: self.mqttStateTopic(), field: self.mqttField(), live: self.liveTick()
+            }, self.readCall());
+            if (read === undefined) device.status = self.status().trim();
+            else device.read = read;
             if (type === "switch") {
                 device.on_pattern = self.onPattern().trim();
                 device.off_pattern = self.offPattern().trim();
             }
-            if (self.showFormat() && self.format().trim()) device.format = self.format().trim();
+            const format = window.SceModel.source.formatToSave(self.source(), type, self.format());
+            if (format) device.format = format;
             const original = self._original();
             if (original && original.preset) device.preset = original.preset;
             if (original && original.live !== undefined) device.live = original.live;
@@ -732,10 +749,14 @@ $(function () {
         // a sequence number, as ControlCondition keeps: an answer that arrives after a newer request, or after the
         // dialog opened on another control, is dropped
         self._previewSeq = 0;
+        // read from the observables: a pick notifies before the computed showValues catches up
+        const valuesOnScreen = () => window.SceModel.source.hasFormat(self.type()) && self.source() === "values";
         self.refreshPreview = () => {
-            if (!self.showValues()) return;
+            if (!valuesOnScreen()) return;
             const seq = ++self._previewSeq;
-            OctoPrint.simpleApiCommand("systemcommandeditor", "preview", {format: self.format()})
+            // the Format the control will save, so "Shows as" is what the menu shows: an empty box previews as {state}
+            const format = window.SceModel.source.formatToSave(self.source(), self.type(), self.format());
+            OctoPrint.simpleApiCommand("systemcommandeditor", "preview", {format: format})
                 .done((response) => {
                     if (seq !== self._previewSeq) return;
                     self.previewText((response && response.text) || "");
@@ -744,10 +765,32 @@ $(function () {
         };
         let previewTimer = null;
         self.schedulePreview = () => {
+            if (self._loading) return;
             window.clearTimeout(previewTimer);
             previewTimer = window.setTimeout(self.refreshPreview, 300);
         };
         self.format.subscribe(self.schedulePreview);
+        // the names and preview load when the pick becomes Printer values, or when a type change shows them
+        // read from the observables directly: a pick or Type change notifies before the computed Format flags catch up
+        self.syncValues = () => {
+            if (!valuesOnScreen()) return;
+            self.loadValues();
+            self.refreshPreview();
+        };
+        self.source.subscribe((source) => {
+            if (self._loading) return;
+            if (source === "values") self.syncValues();
+        });
+        self.type.subscribe(() => {
+            if (self._loading) return;
+            self.source(window.SceModel.source.afterTypeChange(self.source(), self.type()));
+            self.syncValues();
+        });
+        // the offers answer (is the MQTT plugin there) is asked each time the editor opens; a failed call keeps the old one
+        self.refreshOffers = () => {
+            OctoPrint.simpleApiCommand("systemcommandeditor", "offers", {})
+                .done((response) => owner.offers({mqtt: !!(response && response.mqtt)}));
+        };
         // a name goes in at the caret of the Format box, or at its end; the box keeps the focus
         self.insertValue = (row) => {
             const box = document.getElementById("sce-device-format");
@@ -770,7 +813,14 @@ $(function () {
             self._original(editing ? device : undefined);
             self.editing(editing);
 
+            // the whole control is set as one step with the change handlers held off, then the names and the preview
+            // load once, for this control's own Format; an answer still in flight for the last control is dropped
+            self._loading = true;
+            window.clearTimeout(previewTimer);
+            self._previewSeq += 1;
             self.name(device.name || "");
+            // the pick is set before the Type: the Type change redraws the Source choices, which must already list it
+            self.source(window.SceModel.source.sourceOf(device.read));
             self.type(device.type || "switch");
             self.icon(device.icon || "");
             self.iconColor(device.icon_color || "");
@@ -778,18 +828,19 @@ $(function () {
             self.status(device.status || "");
             self.readCall(device.read);
             self.mqttStateTopic(device.read && device.read.mqtt !== undefined ? String(device.read.mqtt) : "");
+            self.mqttField(device.read && device.read.field !== undefined ? String(device.read.field) : "");
+            self.liveTick(!(device.read && device.read.live === false));
             self.onPattern(device.on_pattern || "");
             self.offPattern(device.off_pattern || "");
             self.format(device.format || "");
             self.valueRows([]);
             self.previewText("");
             self.previewError("");
-            if (self.showValues()) {
-                self.loadValues();
-                self.refreshPreview();
-            }
+            self._loading = false;
+            self.syncValues();
             self.startValues();
 
+            self.refreshOffers();
             owner.deviceDialog.modal("show");
             window.setTimeout(() => {
                 owner.deviceDialog.find("input:visible:first").focus();
@@ -1187,6 +1238,7 @@ $(function () {
         ];
 
         self.editor = new SystemCommandEditorEditor(self);
+        self.offers = ko.observable({mqtt: false});
         self.deviceEditor = new DeviceEditor(self);
         self.presets = new PresetPicker(self);
 
