@@ -66,7 +66,7 @@ from .presets import (
     system_switches,
     webcam_presets,
 )
-from .status import DASH, check_devices, format_values, run_status, temp_token
+from .status import DASH, check_devices, format_values, result_of, run_status, temp_token
 
 # the printer values the editor lists first, in order, with the kind it shows each as
 PRINTER_VALUE_KINDS = (
@@ -175,13 +175,18 @@ class SystemCommandEditorPlugin(
         return 11
 
     def get_api_commands(self):
-        return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": []}
+        return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": [], "reading": ["device"]}
 
     def on_api_command(self, command, data):
         if not Permissions.SYSTEM.can():
             flask.abort(403)
         if command == "status":
             return flask.jsonify(results=self._status(data["ids"], data.get("live") is True))
+        if command == "reading":
+            # testing a reading runs it, so it needs the Settings permission as well as System
+            if not Permissions.SETTINGS.can():
+                flask.abort(403)
+            return flask.jsonify(**self._reading(data))
         if command == "run":
             return self._run(data["action"])
         if command == "states":
@@ -211,18 +216,51 @@ class SystemCommandEditorPlugin(
         skipped = {}
         for device in self._settings.get(["devices"]) or []:
             spec = device.get("read")
-            if spec is None:
-                devices.append(device)
-                continue
-            if live and spec.get("live") is False:
+            if spec is not None and live and spec.get("live") is False:
                 skipped[device.get("id")] = {"state": None, "output": "", "exit": None, "error": None, "skipped": True}
                 continue
-            # check_devices runs a status string; a read is keyed by its device and its own JSON so the runner can tell
-            # them apart, and two devices reading the same thing still get a request context each
-            token = json.dumps({"device": device.get("id"), "read": spec}, sort_keys=True)
-            reads[token] = spec
-            devices.append({**device, "status": token})
+            devices.append(self._tokened(device, reads))
 
+        results = self._check(devices, reads, [i for i in ids if i not in skipped], self._action_entries() + self._core_entries())
+        results.update({i: skipped[i] for i in ids if i in skipped})
+        return results
+
+    def _reading(self, data):
+        # one control as the editor would save it, answered as one status result. Given output, nothing runs or reads
+        device = data.get("device")
+        if not isinstance(device, dict):
+            flask.abort(400)
+        choices = self._reading_choices(device, data.get("choices"))
+        if isinstance(data.get("output"), str):
+            return result_of(device, choices, data.get("exit"), data["output"], None)
+        reads = {}
+        device = self._tokened(device, reads)
+        device_id = device.get("id")
+        entries = [{"group": device_id, "role": "choice", "value": value} for value in choices]
+        return self._check([device], reads, [device_id], entries)[device_id]
+
+    def _reading_choices(self, device, given):
+        # the choices a selector takes: exactly those given, else the saved choice commands of this control; none without an id
+        if isinstance(given, list):
+            return given
+        device_id = device.get("id")
+        if device_id is None:
+            return []
+        entries = self._action_entries() + self._core_entries()
+        return [e.get("value") for e in entries if e.get("group") == device_id and e.get("role") == "choice"]
+
+    def _tokened(self, device, reads):
+        # a control with a read becomes a status token its runner resolves. The token is keyed by its device and its own
+        # JSON so the runner can tell them apart, and two devices reading the same thing still get a request context each
+        spec = device.get("read")
+        if spec is None:
+            return device
+        token = json.dumps({"device": device.get("id"), "read": spec}, sort_keys=True)
+        reads[token] = spec
+        return {**device, "status": token}
+
+    def _check(self, devices, reads, ids, entries):
+        # the runner _status and reading share: a token runs its read, any other status string runs as a command
         # made here, on the request's thread: check_devices runs the reads on worker threads that have no request. One
         # copy per read, since one copied context pushed on two threads at once fails
         calls = {command: carried(run_call) for command in reads}
@@ -236,10 +274,7 @@ class SystemCommandEditorPlugin(
                 return read_outcome(spec, self._plugin_manager, timeout, calls[command], self._mqtt)
             return run_status(command, timeout)
 
-        entries = self._action_entries() + self._core_entries()
-        results = check_devices(devices, entries, [i for i in ids if i not in skipped], runner=runner)
-        results.update({i: skipped[i] for i in ids if i in skipped})
-        return results
+        return check_devices(devices, entries, ids, runner=runner)
 
     def _run(self, action):
         entry = next(

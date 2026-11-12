@@ -379,6 +379,13 @@
   font-weight: normal;
 }
 
+/* the state a control shows under Shows as, for a control that is not Printer values: styled as its preview */
+#sce-device-editor .sce-shows-as-state {
+  min-width: 0;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
 #sce-device-editor .sce-format-empty {
   opacity: 0.55;
   font-style: italic;
@@ -679,4 +686,12 @@
 
 #settings_plugin_systemcommandeditor .sce-option.sce-busy-icon .help-block {
   margin-left: 0;
+}
+
+/* Reads now: the answer of the control read, under its label; an error keeps the error colour */
+.sce-reads-now-text {
+    display: block;
+    margin-bottom: 6px;
+    word-break: break-word;
+    font-family: monospace;
 }

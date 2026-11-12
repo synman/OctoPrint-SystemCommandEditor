@@ -569,14 +569,14 @@
             <div class="control-group" data-bind="css: { error: mqttError() }">
                 <label class="control-label" for="sce-device-mqtt-state">{{ _('State topic') }}</label>
                 <div class="controls">
-                    <input type="text" id="sce-device-mqtt-state" class="input-block-level sce-mono" data-bind="textInput: mqttStateTopic" placeholder="{{ _('e.g. home/switch/state')|edq }}">
+                    <input type="text" id="sce-device-mqtt-state" class="input-block-level sce-mono" data-bind="textInput: mqttStateTopic, event: {blur: blurRead}" placeholder="{{ _('e.g. home/switch/state')|edq }}">
                     <span class="help-block" data-bind="text: mqttError, visible: mqttError"></span>
                 </div>
             </div>
             <div class="control-group">
                 <label class="control-label" for="sce-device-mqtt-field">{{ _('JSON field') }}</label>
                 <div class="controls">
-                    <input type="text" id="sce-device-mqtt-field" class="input-block-level sce-mono" data-bind="textInput: mqttField" placeholder="{{ _('e.g. temperature')|edq }}">
+                    <input type="text" id="sce-device-mqtt-field" class="input-block-level sce-mono" data-bind="textInput: mqttField, event: {blur: blurRead}" placeholder="{{ _('e.g. temperature')|edq }}">
                     <span class="help-block">{{ _('Optional. Reads one field of a JSON payload.') }}</span>
                 </div>
             </div>
@@ -587,6 +587,19 @@
                 <div class="controls">
                     <code class="sce-read-line" data-bind="text: readText"></code>
                     <span class="help-block">{{ _('Read when the System menu opens. This read is kept as it was saved.') }}</span>
+                </div>
+            </div>
+            <!-- /ko -->
+
+            <!-- ko if: hasPlanRead -->
+            <div class="control-group sce-reads-now">
+                <label class="control-label">{{ _('Reads now') }}</label>
+                <div class="controls">
+                    <span class="sce-reads-now-text" data-bind="text: readsText, css: {'sce-format-error': readsError}"></span>
+                    <!-- ko if: isStatus -->
+                    <div><button type="button" id="sce-device-test" class="btn" data-bind="click: testStatus, enable: canTest">{{ _('Test') }}</button></div>
+                    <span class="help-block">{{ _('The command runs on the OctoPrint server when Test is clicked.') }}</span>
+                    <!-- /ko -->
                 </div>
             </div>
             <!-- /ko -->
@@ -606,11 +619,17 @@
                     <!-- ko ifnot: showValues -->
                     <input type="text" id="sce-device-format" class="input-block-level sce-mono" data-bind="textInput: format" placeholder="{{ _('e.g. {value:.1f}%%')|edq }}">
                     <!-- /ko -->
+                    <!-- ko if: showPlanShows -->
+                    <div class="sce-format-shows">
+                        <span class="sce-format-shows-label">{{ _('Shows as') }}</span>
+                        <span class="sce-shows-as-state" data-bind="text: showsText"></span>
+                    </div>
+                    <!-- /ko -->
                     <!-- ko if: showValues -->
                     <input type="text" id="sce-device-format" class="input-block-level sce-mono" data-bind="textInput: format" placeholder="{{ _('e.g. {progress:.0f}%%')|edq }}">
                     <!-- /ko -->
                     <!-- ko ifnot: showValues -->
-                    <span class="help-block">{{ _("Optional. Uses Python's format syntax with {value}, e.g. {value:.1f}%% or ${value:,.2f}.") }} <a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
+                    <span class="help-block">{{ _("Optional. Uses Python's format syntax with {value}, e.g. {value:.1f}%% or ${value:,.2f}.") }} <!-- ko if: showTemperatureNames -->{{ _('On a temperature, {actual} and {target} name its actual and target.') }} <!-- /ko --><a href="https://docs.python.org/3/library/string.html#formatspec" target="_blank" rel="noopener noreferrer">{{ _('Format reference') }}</a></span>
                     <!-- /ko -->
                     <!-- ko if: showValues -->
                     <!-- what the row will read, right under the box that shapes it, so it stays in view while the names scroll -->

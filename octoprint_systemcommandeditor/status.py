@@ -224,6 +224,16 @@ def _switch(device, exit_code, output):
     return "on" if exit_code == 0 else "off"
 
 
+def result_of(device, choice_values, exit_code, output, error):
+    # the one result a status answers for a control: the state from the full text, the output cut at OUTPUT_LIMIT
+    return {
+        "state": evaluate(device, choice_values, exit_code, output, error),
+        "output": output[:OUTPUT_LIMIT],
+        "exit": exit_code,
+        "error": error,
+    }
+
+
 def check_devices(devices, entries, ids, runner=run_status, timeout=10):
     by_id = {device.get("id"): device for device in devices}
     results = {}
@@ -246,12 +256,6 @@ def check_devices(devices, entries, ids, runner=run_status, timeout=10):
                 for entry in entries
                 if entry.get("group") == device["id"] and entry.get("role") == "choice"
             ]
-            state = evaluate(device, choices, exit_code, output, error)
-            results[device["id"]] = {
-                "state": state,
-                "output": output[:OUTPUT_LIMIT],
-                "exit": exit_code,
-                "error": error,
-            }
+            results[device["id"]] = result_of(device, choices, exit_code, output, error)
 
     return results

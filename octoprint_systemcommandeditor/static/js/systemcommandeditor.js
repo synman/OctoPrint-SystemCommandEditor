@@ -638,6 +638,77 @@ $(function () {
         self.mqttStateTopic = ko.observable("");
         self.mqttField = ko.observable("");
         self.liveTick = ko.observable(true);
+
+        // When the control is read: one ReadPlan per editor decides it, and this glue only carries out its effects. The
+        // answer the plan shows is published in planShown, which the Reads now and Shows as blocks follow.
+        const plan = new window.SceModel.ReadPlan();
+        self.planShown = ko.observable(null);
+        let waitTimer = null;
+        let rereadTimer = null;
+        let tickTimer = null;
+        const readyNow = () => !(self.source() === "mqtt" && !self.mqttStateTopic().trim());
+        const failureText = (xhr) => (xhr && xhr.statusText) || gettext("Could not read");
+        const askReading = (seq, output, exit) => {
+            const body = {device: self.toDevice()};
+            if (output !== undefined) {
+                body.output = output;
+                body.exit = exit;
+            }
+            OctoPrint.simpleApiCommand("systemcommandeditor", "reading", body)
+                .done((response) => answerPlan(seq, response))
+                .fail((xhr) => answerPlan(seq, {state: null, output: "", exit: null, error: failureText(xhr)}));
+        };
+        const carry = (effects) => {
+            (effects || []).forEach((effect) => {
+                if (effect.do === "run") askReading(effect.seq);
+                else if (effect.do === "evaluate") askReading(effect.seq, effect.output, effect.exit);
+                else if (effect.do === "wait") {
+                    window.clearTimeout(waitTimer);
+                    waitTimer = window.setTimeout(() => drive(plan.waited()), 300);
+                } else if (effect.do === "reread") {
+                    window.clearTimeout(rereadTimer);
+                    rereadTimer = window.setTimeout(() => drive(plan.reread()), 1000);
+                } else if (effect.do === "timer") {
+                    window.clearInterval(tickTimer);
+                    tickTimer = effect.on ? window.setInterval(() => drive(plan.tick()), VALUES_REFRESH_MS) : null;
+                }
+            });
+        };
+        // every call to the plan goes through here: its effects are carried out and the shown answer is published
+        const drive = (effects) => {
+            carry(effects);
+            self.planShown(plan.shown);
+        };
+        const answerPlan = (seq, response) => {
+            const taken = plan.answer(seq, response);
+            self.planShown(plan.shown);
+            carry(taken.effects);
+        };
+        // a change of the control, but not while show() loads it: one open, one read
+        const changed = (kind) => {
+            drive(plan.change(kind, self.source(), self.liveTick(), readyNow()));
+        };
+        self.canTest = ko.pureComputed(() => self.status().trim() !== "");
+        self.testStatus = () => drive(plan.test());
+        self.blurRead = () => drive(plan.blur());
+        self.hasPlanRead = ko.pureComputed(() => self.source() !== "values");
+        self.showPlanShows = ko.pureComputed(() => self.showFormat() && self.source() !== "values");
+        self.readsError = ko.pureComputed(() => !!(self.planShown() && self.planShown().error));
+        self.readsText = ko.pureComputed(() => {
+            const shown = self.planShown();
+            if (!shown) return gettext("Not read yet");
+            return shown.error ? String(shown.error) : String(shown.output || "");
+        });
+        self.showsText = ko.pureComputed(() => {
+            const shown = self.planShown();
+            return shown && shown.state ? String(shown.state) : gettext("nothing");
+        });
+        // the saved read names {actual} and {target} only when it is a printer temperature with no field
+        self.showTemperatureNames = ko.pureComputed(() => {
+            const read = self.readCall();
+            return !!(read && typeof read === "object" && read.printer === "temperature" && !("field" in read));
+        });
+
         self.sourceChoices = ko.pureComputed(() => {
             const labels = {
                 status: gettext("Shell status command"),
@@ -770,6 +841,13 @@ $(function () {
             previewTimer = window.setTimeout(self.refreshPreview, 300);
         };
         self.format.subscribe(self.schedulePreview);
+        self.format.subscribe(() => changed("format"));
+        self.status.subscribe(() => changed("status"));
+        self.mqttStateTopic.subscribe(() => changed("input"));
+        self.mqttField.subscribe(() => changed("input"));
+        self.onPattern.subscribe(() => changed("patterns"));
+        self.offPattern.subscribe(() => changed("patterns"));
+        self.liveTick.subscribe(() => changed("live"));
         // the names and preview load when the pick becomes Printer values, or when a type change shows them
         // read from the observables directly: a pick or Type change notifies before the computed Format flags catch up
         self.syncValues = () => {
@@ -780,11 +858,13 @@ $(function () {
         self.source.subscribe((source) => {
             if (self._loading) return;
             if (source === "values") self.syncValues();
+            changed("source");
         });
         self.type.subscribe(() => {
             if (self._loading) return;
             self.source(window.SceModel.source.afterTypeChange(self.source(), self.type()));
             self.syncValues();
+            changed("type");
         });
         // the offers answer (is the MQTT plugin there) is asked each time the editor opens; a failed call keeps the old one
         self.refreshOffers = () => {
@@ -839,6 +919,7 @@ $(function () {
             self._loading = false;
             self.syncValues();
             self.startValues();
+            drive(plan.open(self.source(), self.liveTick(), readyNow()));
 
             self.refreshOffers();
             owner.deviceDialog.modal("show");
@@ -868,6 +949,7 @@ $(function () {
 
         self.onHidden = () => {
             self.stopValues();
+            drive(plan.close());
             if (self._deferred) {
                 self._deferred.reject();
                 self._deferred = undefined;

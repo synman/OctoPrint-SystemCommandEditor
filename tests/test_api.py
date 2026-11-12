@@ -171,6 +171,7 @@ def test_get_reports_success_toast_when_turned_on(monkeypatch):
 def test_api_commands_declare_status_ids_and_presets():
     assert SystemCommandEditorPlugin().get_api_commands() == {
         "status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": [],
+        "reading": ["device"],
     }
 
 
@@ -1395,3 +1396,166 @@ def test_offers_is_denied_without_system_permission(monkeypatch):
     plugin = make_plugin(plugins={"mqtt": object()})
     with request_context(), pytest.raises(Forbidden):
         plugin.on_api_command("offers", {})
+
+
+def allow_settings(monkeypatch):
+    monkeypatch.setattr(Permissions.SETTINGS, "can", lambda: True)
+
+
+def deny_settings(monkeypatch):
+    monkeypatch.setattr(Permissions.SETTINGS, "can", lambda: False)
+
+
+def refuse_run(*args, **kwargs):
+    raise AssertionError("the runner must not run when output is given")
+
+
+def test_reading_denied_without_settings_permission(monkeypatch):
+    allow(monkeypatch)
+    deny_settings(monkeypatch)
+    plugin = make_plugin()
+    with request_context(), pytest.raises(Forbidden):
+        plugin.on_api_command("reading", {"device": {"id": "d", "type": "readout", "status": "echo hi"}})
+
+
+def test_reading_denied_without_system_permission(monkeypatch):
+    deny(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin()
+    with request_context(), pytest.raises(Forbidden):
+        plugin.on_api_command("reading", {"device": {"id": "d", "type": "readout"}})
+
+
+def test_reading_device_must_be_an_object(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin()
+    with request_context(), pytest.raises(BadRequest):
+        plugin.on_api_command("reading", {"device": "echo hi"})
+    with request_context(), pytest.raises(BadRequest):
+        plugin.on_api_command("reading", {})
+
+
+def test_reading_with_given_output_runs_nothing(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    monkeypatch.setattr(plugin_module, "run_status", refuse_run)
+    monkeypatch.setattr(plugin_module, "read_outcome", refuse_run)
+    monkeypatch.setattr(plugin_module, "read_builtin", refuse_run)
+    plugin = make_plugin()
+    switch = {"on_pattern": "^on$", "off_pattern": "^off$", "type": "switch"}
+    controls = [
+        {"id": "s", "status": "echo on", **switch},
+        {"id": "p", "read": {"plugin": "p", "helper": "get"}, **switch},
+        {"id": "m", "read": {"mqtt": "printer/power"}, **switch},
+    ]
+    with request_context():
+        for control in controls:
+            body = plugin.on_api_command("reading", {"device": control, "output": "on", "exit": 0}).get_json()
+            assert body == {"state": "on", "output": "on", "exit": 0, "error": None}
+        # a kept output of "" (a command that printed nothing) is still given output: nothing runs for it either
+        for control in controls:
+            body = plugin.on_api_command("reading", {"device": control, "output": "", "exit": 0}).get_json()
+            assert body == {"state": "unknown", "output": "", "exit": 0, "error": None}
+
+
+def test_reading_without_output_evaluates_a_selector_against_its_choices(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin(core={"speed": {"group": "sel", "role": "choice", "value": "fast"}})
+    device = {"id": "sel", "type": "selector", "status": "echo fast"}
+    with request_context():
+        given = plugin.on_api_command("reading", {"device": device, "choices": ["fast"]}).get_json()
+        saved = plugin.on_api_command("reading", {"device": device}).get_json()
+        other = plugin.on_api_command("reading", {"device": device, "choices": ["slow"]}).get_json()
+    assert given["state"] == "fast"
+    assert saved["state"] == "fast"
+    assert other["state"] == "unknown"
+
+
+def test_reading_given_output_is_cut_to_200_and_the_state_reads_past_it(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin()
+    device = {
+        "id": "sw", "type": "switch", "status": "cmd",
+        "on_pattern": '"relay_state": ?1', "off_pattern": '"relay_state": ?0',
+    }
+    text = "a" * 250 + '"relay_state":1'
+    with request_context():
+        body = plugin.on_api_command("reading", {"device": device, "output": text}).get_json()
+    assert body["state"] == "on"
+    assert body["output"] == "a" * 200
+    assert body["exit"] is None
+    assert body["error"] is None
+
+
+def test_reading_answer_has_exactly_four_keys(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin()
+    with request_context():
+        body = plugin.on_api_command("reading", {"device": {"id": "d", "type": "readout"}, "output": "x"}).get_json()
+    assert set(body) == {"state", "output", "exit", "error"}
+
+
+def test_reading_control_with_no_status_and_no_read_answers_none(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin()
+    with request_context():
+        body = plugin.on_api_command("reading", {"device": {"id": "d", "type": "switch"}}).get_json()
+    assert body == {"state": None, "output": "", "exit": None, "error": None}
+
+
+def test_reading_runs_a_status_command_when_no_output(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin()
+    with request_context():
+        body = plugin.on_api_command(
+            "reading", {"device": {"id": "ro", "type": "readout", "status": "echo hello"}}
+        ).get_json()
+    assert body == {"state": "hello", "output": "hello", "exit": 0, "error": None}
+
+
+def test_reading_runs_a_plugin_read_when_no_output_even_when_not_live(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    plugin = make_plugin(
+        devices=[],
+        plugins={"p": types.SimpleNamespace(exported={"get": lambda: "on"})},
+    )
+    device = {"id": "d", "type": "switch", "read": {"plugin": "p", "helper": "get", "live": False}, "on_pattern": "^on$"}
+    with request_context():
+        body = plugin.on_api_command("reading", {"device": device}).get_json()
+    assert body["state"] == "on"
+
+
+def test_reading_choices_given_beat_saved_commands(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    core = {"speed": {"group": "sel", "role": "choice", "value": "fast"}}
+    plugin = make_plugin(core=core)
+    device = {"id": "sel", "type": "selector"}
+    with request_context():
+        saved = plugin.on_api_command("reading", {"device": device, "output": "fast", "exit": 0}).get_json()
+        given = plugin.on_api_command(
+            "reading", {"device": device, "output": "fast", "exit": 0, "choices": ["slow"]}
+        ).get_json()
+        only_given = plugin.on_api_command(
+            "reading", {"device": {"id": "other", "type": "selector"}, "output": "fast", "choices": ["fast"]}
+        ).get_json()
+    assert saved["state"] == "fast"
+    assert given["state"] == "unknown"
+    assert only_given["state"] == "fast"
+
+
+def test_reading_nameless_selector_has_no_saved_choices(monkeypatch):
+    allow(monkeypatch)
+    allow_settings(monkeypatch)
+    actions = [{"action": "fast", "role": "choice", "value": "fast"}]
+    plugin = make_plugin(system_actions=actions)
+    with request_context():
+        body = plugin.on_api_command("reading", {"device": {"type": "selector"}, "output": "fast"}).get_json()
+    assert body["state"] == "unknown"

@@ -11,6 +11,7 @@ from octoprint_systemcommandeditor.status import (
     evaluate,
     format_value,
     format_values,
+    result_of,
     run_status,
     temp_token,
     temp_tokens,
@@ -406,3 +407,19 @@ def test_evaluate_a_printer_values_readout_is_blank_without_a_format_or_with_bad
     assert evaluate(device, [], 0, json.dumps({"state": "Idle"}), None) == ""
     device["format"] = "{state}"
     assert evaluate(device, [], 0, "not json", None) == ""
+
+
+def test_result_of_has_exactly_the_four_keys():
+    result = result_of({"id": "ro", "type": "readout"}, [], 0, "x", None)
+    assert result == {"state": "x", "output": "x", "exit": 0, "error": None}
+
+
+def test_result_of_cuts_the_output_and_judges_the_full_text():
+    device = {"id": "sw", "type": "switch", "on_pattern": "relay:1"}
+    result = result_of(device, [], 0, "a" * 250 + "relay:1", None)
+    assert result == {"state": "on", "output": "a" * 200, "exit": 0, "error": None}
+
+
+def test_result_of_an_error_is_unknown_and_keeps_the_error():
+    result = result_of({"id": "sel", "type": "selector"}, ["fast"], None, "", "timeout")
+    assert result == {"state": "unknown", "output": "", "exit": None, "error": "timeout"}

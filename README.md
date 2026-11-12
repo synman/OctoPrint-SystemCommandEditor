@@ -88,6 +88,18 @@ control's type and on what is set up:
 Tick **Include in live updates** to have the control refresh with the live updates. Untick it to save
 `live: false`, which skips the control in live updates. The tick is shown for every source but a status command.
 
+**Reads now** sits under the Source box and shows what the control reads while you edit it. A shell status command
+runs only when you click **Test**, which runs the command on the OctoPrint server and shows its output. An MQTT
+topic is read when the editor opens, if it has a topic, and again when its State topic or JSON field box loses focus
+after you typed in it. A plugin read is read when the editor opens. While a control is ticked for live updates, an
+MQTT topic or a plugin read is read again every few seconds while the editor stays open; untick the control to stop
+that. When an MQTT read gives an empty answer, it is read once more about a second later. A Format change reuses the
+last output of a status command instead of running it again, and a Format, Type or pattern change made while a Test
+is still running keeps the Test's answer. The reading comes from the same code the System menu uses, so what Reads now shows is what the menu
+would show. Testing a reading needs the Settings permission as well as the System permission. **Shows as**, under
+the Format box, shows the state the control would show with its Format. Printer values have their own names list
+and never read the control.
+
 For a switch, the output is checked against an **On pattern** and an **Off pattern**, both regular expressions.
 The first pattern that matches decides the state. If neither pattern matches, the state is unknown. With no
 patterns, exit code 0 means on and any other exit code means off.

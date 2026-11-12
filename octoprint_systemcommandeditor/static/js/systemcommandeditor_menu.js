@@ -554,7 +554,203 @@
         }
     };
 
+    // When the editor reads a control, and what it does with each answer. Pure: no DOM, no ko, no timers, no window.
+    // Each method returns the effects the editor glue carries out, in order. The state field is isOpen, since open is
+    // the method that opens the plan. READ_LIMIT is OUTPUT_LIMIT in status.py (200): a longer output may have been cut.
+    const READ_LIMIT = 200;
+
+    function ReadPlan() {
+        this.isOpen = false;
+        this.source = "status";
+        this.live = false;
+        this.ready = true;
+        this.dirty = false;
+        this.seq = 0;
+        this.kept = null;
+        this.shown = null;
+        this.rereadPending = false;
+        this.waiting = false;
+        // what the newest request was, and whether a test is still unanswered (with a Format, Type or pattern change made
+        // while it ran)
+        this.kind = null;
+        this.pendingTest = false;
+        this.testChanged = false;
+    }
+
+    // every request is numbered, and its kind is kept so an answer can be told apart: test, reread, run or evaluate
+    ReadPlan.prototype._send = function (kind, effects) {
+        this.kind = kind;
+        this.pendingTest = kind === "test";
+        this.testChanged = false;
+        effects.push({do: "run", seq: this.seq});
+    };
+
+    ReadPlan.prototype._wait = function (effects) {
+        this.waiting = true;
+        effects.push({do: "wait"});
+    };
+
+    ReadPlan.prototype._usable = function () {
+        return this.kept !== null && (this.kept.output || "").length < READ_LIMIT;
+    };
+
+    ReadPlan.prototype._runnable = function () {
+        if (this.source === "other") return true;
+        return this.source === "mqtt" && this.ready && !this.dirty;
+    };
+
+    ReadPlan.prototype.open = function (source, live, ready) {
+        this.isOpen = true;
+        this.source = source;
+        this.live = live;
+        this.ready = ready;
+        this.dirty = false;
+        this.rereadPending = false;
+        this.kept = null;
+        this.shown = null;
+        this.waiting = false;
+        this.pendingTest = false;
+        this.testChanged = false;
+        this.seq += 1;
+        const effects = [{do: "timer", on: true}];
+        if ((source === "mqtt" || source === "other") && this._runnable()) this._send("run", effects);
+        return effects;
+    };
+
+    ReadPlan.prototype.change = function (kind, source, live, ready) {
+        if (!this.isOpen) return [];
+        this.rereadPending = false;
+        this.source = source;
+        this.live = live;
+        this.ready = ready;
+        const effects = [];
+        const fresh = () => {
+            this.kept = null;
+            this.shown = null;
+            this.testChanged = false;
+            this.seq += 1;
+        };
+        // a Format, Type or pattern change while a test runs changes nothing now: the answer is evaluated when it comes
+        if (source === "status" && (kind === "type" || kind === "format" || kind === "patterns") && this.pendingTest) {
+            this.testChanged = true;
+            return effects;
+        }
+        if (kind === "source") {
+            fresh();
+            if (source === "mqtt" || source === "other") this._wait(effects);
+        } else if (source === "status") {
+            if (kind === "status") {
+                fresh();
+                this.waiting = false;
+            } else if (kind === "type" || kind === "format" || kind === "patterns") {
+                if (this._usable()) this._wait(effects);
+                else fresh();
+            }
+        } else if (source === "mqtt") {
+            if (kind === "input") {
+                this.dirty = true;
+                this.waiting = false;
+            } else {
+                this._wait(effects);
+            }
+        } else if (source === "other") {
+            this._wait(effects);
+        }
+        return effects;
+    };
+
+    ReadPlan.prototype.blur = function () {
+        if (!this.isOpen || this.source !== "mqtt" || !this.dirty) return [];
+        this.dirty = false;
+        this.waiting = false;
+        this.rereadPending = false;
+        this.seq += 1;
+        const effects = [];
+        if (this._runnable()) this._send("run", effects);
+        return effects;
+    };
+
+    ReadPlan.prototype.reread = function () {
+        if (!this.isOpen || !this.rereadPending) return [];
+        this.rereadPending = false;
+        const effects = [];
+        if (this.source === "mqtt") {
+            this.seq += 1;
+            this._send("reread", effects);
+        }
+        return effects;
+    };
+
+    ReadPlan.prototype.waited = function () {
+        if (!this.isOpen || !this.waiting) return [];
+        this.waiting = false;
+        this.seq += 1;
+        const effects = [];
+        if (this.source === "mqtt" || this.source === "other") {
+            if (this._runnable()) this._send("run", effects);
+        } else if (this.source === "status" && this._usable()) {
+            this.kind = "evaluate";
+            effects.push({do: "evaluate", seq: this.seq, output: this.kept.output, exit: this.kept.exit});
+        }
+        return effects;
+    };
+
+    ReadPlan.prototype.test = function () {
+        if (!this.isOpen || this.source !== "status") return [];
+        this.waiting = false;
+        this.rereadPending = false;
+        this.seq += 1;
+        const effects = [];
+        this._send("test", effects);
+        return effects;
+    };
+
+    ReadPlan.prototype.tick = function () {
+        const repeats = this.source === "mqtt" || this.source === "other";
+        if (!this.isOpen || !this.live || !repeats || !this._runnable()) return [];
+        this.seq += 1;
+        const effects = [];
+        this._send("tick", effects);
+        return effects;
+    };
+
+    // an answer counts only for the newest request while the plan is open; anything else is dropped
+    ReadPlan.prototype.answer = function (seq, result) {
+        if (!this.isOpen || seq !== this.seq) return {taken: false, effects: []};
+        const kind = this.kind;
+        const effects = [];
+        this.shown = result;
+        if (kind === "test") {
+            this.kept = result.error ? null : {output: result.output || "", exit: result.exit};
+            if (this.testChanged) {
+                this._wait(effects);
+                // no evaluate can follow an unusable kept output, so the state shown under the old Format is cleared
+                if (!this._usable()) this.shown = null;
+            }
+            this.testChanged = false;
+            this.pendingTest = false;
+        }
+        // an empty answer is read once more a second later, but only for a run from open, blur or waited
+        if (this.source === "mqtt" && kind === "run" && !result.error && !result.output) {
+            this.rereadPending = true;
+            effects.push({do: "reread"});
+        }
+        return {taken: true, effects: effects};
+    };
+
+    ReadPlan.prototype.close = function () {
+        this.isOpen = false;
+        this.waiting = false;
+        this.pendingTest = false;
+        this.testChanged = false;
+        this.rereadPending = false;
+        this.dirty = false;
+        this.seq += 1;
+        return [{do: "timer", on: false}];
+    };
+
     const SceModel = {
+        ReadPlan: ReadPlan,
         source: sourcePick,
         PRESET_KINDS: PRESET_KINDS,
         presetKind: presetKind,

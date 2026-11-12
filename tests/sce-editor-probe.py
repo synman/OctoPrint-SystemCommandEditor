@@ -153,6 +153,17 @@ PREVIEW_ANSWERS = {
 # a preview for these formats is not answered until the probe releases it, so an older answer can arrive late
 HELD_PREVIEWS = {"{temp_bed:.0f}"}
 held_previews = []
+# the reading calls the editor makes (the device as typed, with an output and exit when it evaluates a kept answer).
+# READING_TEXT is what a control's read says, by control name; READING_HOLD counts how many of a control's calls are
+# held until release_reading answers them, so a late answer can arrive after a newer one or after the editor moved on
+reading_calls = []
+held_readings = []
+READING_TEXT = {"Reads status": "42", "Reads long": "x" * 200, "Reads plugin": "on", "Reads plugin off": "on",
+                "Reads mqtt": "live", "Reads mqtt empty": "", "Reads hold": "old", "Reads error": ""}
+READING_HOLD = {}
+# a control whose reading call is answered with a server error, so the editor's failure path runs
+READING_FAIL = {"Reads fail"}
+READING_TEXT.update({"Reads switch": "42", "Reads status switch": "42", "Reads plugin switch": "on"})
 # the offers call the editor makes when it opens: what the probe answers (MQTT installed or not) and the calls it saw
 OFFERS = {"mqtt": False}
 offers_calls = []
@@ -234,6 +245,20 @@ def handle_presets(route, request):
         answer = json.dumps(PREVIEW_ANSWERS.get(body.get("format"), {"text": "", "error": None}))
         if body.get("format") in HELD_PREVIEWS:
             held_previews.append((route, answer))
+            return
+        route.fulfill(status=200, content_type="application/json", body=answer)
+        return
+    if body.get("command") == "reading":
+        # a control's reading: recorded, answered from READING_TEXT, never forwarded; a held one waits for release
+        reading_calls.append(copy.deepcopy(body))
+        answer = json.dumps(reading_answer(body))
+        name = (body.get("device") or {}).get("name")
+        if name in READING_FAIL:
+            route.fulfill(status=500, content_type="text/plain", body="boom")
+            return
+        if READING_HOLD.get(name, 0) > 0:
+            READING_HOLD[name] -= 1
+            held_readings.append((route, answer))
             return
         route.fulfill(status=200, content_type="application/json", body=answer)
         return
@@ -2514,10 +2539,476 @@ def run_probe():
         source_checks()
         open_checks()
         empty_format_checks()
-        values_checks()
+        for group in (values_checks, reading_checks, reading_more_checks):
+            try:
+                group()
+            except Exception as err:
+                # a group that raises is one failing check; the groups after it still run
+                check("%s ran to its end" % group.__name__, False, str(err).splitlines()[0][:160])
+                # leave the page as the next group expects it: no editor open, the settings tab shown
+                try:
+                    page.evaluate("() => { $('#sce-device-editor').modal('hide'); }")
+                    page.wait_for_timeout(400)
+                    open_settings()
+                except Exception:
+                    pass
 
         browser.close()
     print("elapsed: %.1f s" % (time.time() - started), flush=True)
+
+
+def reading_answer(body):
+    """The server's answer to a reading call: the output as the control's read says, or as the call gives it, the state
+    as its Format shows that text, and the error a control named Reads error gives."""
+    device = body.get("device") or {}
+    name = device.get("name")
+    if "output" in body:
+        text, exit_code = body.get("output") or "", body.get("exit")
+    else:
+        if name == "Reads error":
+            return {"state": None, "output": "", "exit": None, "error": "bad read"}
+        text, exit_code = READING_TEXT.get(name, ""), 0
+    fmt = device.get("format") or ""
+    state = fmt.replace("{value}", text) if fmt else text
+    return {"state": state, "output": text[:200], "exit": exit_code, "error": None}
+
+
+def release_reading():
+    """Answers the oldest held reading call with the answer it was given when it was made."""
+    route, answer = held_readings.pop(0)
+    route.fulfill(status=200, content_type="application/json", body=answer)
+
+
+def reads_now():
+    return page.locator("#sce-device-editor .sce-reads-now-text").inner_text()
+
+
+def shows_as():
+    return page.locator("#sce-device-editor .sce-format-shows .sce-shows-as-state").inner_text()
+
+
+def reading_checks():
+    """The Reads now block and when the editor reads a control: a shell status command only on Test, a plugin read and
+    an MQTT topic on open and on the refresh, an MQTT box on its blur, the answers that are held, and Printer values
+    never. Each count is the reading calls made in the window the check names."""
+    open_settings()
+    OFFERS["mqtt"] = True
+    mark = len(reading_calls)
+    new_control("Reads status", "readout")
+    page.fill("#sce-device-status", "echo 42")
+    page.fill("#sce-device-format", "{value} C")
+    page.wait_for_timeout(4000)
+    check("a shell status control makes no reading call on open, while typing a command and a Format, over 4 seconds",
+          len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+    mark = len(reading_calls)
+    page.click("#sce-device-test")
+    page.wait_for_timeout(500)
+    calls = reading_calls[mark:]
+    check("Test on a shell status control makes exactly one reading call, with the device as typed and no output",
+          len(calls) == 1 and "output" not in calls[0] and calls[0]["device"].get("status") == "echo 42"
+          and calls[0]["device"].get("format") == "{value} C", json.dumps(calls))
+    check("Reads now shows the output and Shows as the state", reads_now() == "42" and shows_as() == "42 C",
+          "reads=%r shows=%r" % (reads_now(), shows_as()))
+    mark = len(reading_calls)
+    page.fill("#sce-device-format", "{value} F")
+    page.wait_for_timeout(700)
+    calls = reading_calls[mark:]
+    check("a Format change after an answer makes exactly one reading call, carrying its output and exit",
+          len(calls) == 1 and calls[0].get("output") == "42" and calls[0].get("exit") == 0, json.dumps(calls))
+    check("Shows as follows the new Format", shows_as() == "42 F", shows_as())
+    mark = len(reading_calls)
+    page.fill("#sce-device-status", "echo 43")
+    page.wait_for_timeout(1500)
+    check("a change to the status command shows Not read yet and makes no call",
+          reads_now() == "Not read yet" and len(reading_calls) == mark, reads_now())
+    cancel_editor()
+
+    new_control("Reads long", "readout")
+    page.fill("#sce-device-status", "echo long")
+    page.wait_for_timeout(300)
+    mark = len(reading_calls)
+    page.click("#sce-device-test")
+    page.wait_for_timeout(500)
+    page.fill("#sce-device-format", "{value}!")
+    page.wait_for_timeout(1000)
+    check("a kept output of 200 characters is not evaluated again: a Format change shows Not read yet, no call",
+          reads_now() == "Not read yet" and len(reading_calls) == mark + 1,
+          "calls=%d reads=%r" % (len(reading_calls) - mark, reads_now()))
+    page.fill("#sce-device-status", "")
+    page.wait_for_timeout(200)
+    check("Test is disabled with an empty status command", page.is_disabled("#sce-device-test"))
+    cancel_editor()
+
+    # a plugin read: one on open, one after quick changes, one per refresh while the tick is on
+    mark = len(reading_calls)
+    show_editor({"id": "reads_plugin", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read"}})
+    page.wait_for_timeout(400)
+    check("a plugin read makes exactly one reading call on open", len(reading_calls) - mark == 1,
+          "calls=%d" % (len(reading_calls) - mark))
+    mark = len(reading_calls)
+    page.fill("#sce-device-format", "{value}a")
+    page.fill("#sce-device-format", "{value}ab")
+    page.select_option("#sce-device-type", "action")
+    page.select_option("#sce-device-type", "readout")
+    page.click("label[for='sce-device-live']")
+    page.click("label[for='sce-device-live']")
+    page.wait_for_timeout(800)
+    check("a plugin read makes exactly one reading call about 300 ms after several quick changes",
+          len(reading_calls) - mark == 1, "calls=%d" % (len(reading_calls) - mark))
+    mark = len(reading_calls)
+    page.wait_for_timeout(7000)
+    delta = len(reading_calls) - mark
+    check("with the tick on, a plugin read is read again about every 3 seconds (2 or 3 in 7 seconds)",
+          2 <= delta <= 3, "calls=%d" % delta)
+    cancel_editor()
+
+    mark = len(reading_calls)
+    show_editor({"id": "reads_plugin_off", "type": "readout", "name": "Reads plugin off",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+    page.wait_for_timeout(400)
+    on_open = len(reading_calls) - mark
+    mark = len(reading_calls)
+    page.fill("#sce-device-format", "{value}x")
+    page.wait_for_timeout(600)
+    after_change = len(reading_calls) - mark
+    mark = len(reading_calls)
+    page.wait_for_timeout(4000)
+    idle = len(reading_calls) - mark
+    check("with the tick off, a plugin read makes one call on open, one after a change, and none over 4 seconds",
+          on_open == 1 and after_change == 1 and idle == 0, "open=%d change=%d idle=%d" % (on_open, after_change, idle))
+    cancel_editor()
+
+    # an MQTT topic: on open, on the blur of its box, never while typing; an empty answer is read once more a second on
+    mark = len(reading_calls)
+    show_editor({"id": "reads_mqtt", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": "home/probe/state"}})
+    page.wait_for_timeout(400)
+    check("an MQTT topic makes exactly one reading call on open", len(reading_calls) - mark == 1,
+          "calls=%d" % (len(reading_calls) - mark))
+    cancel_editor()
+
+    mark = len(reading_calls)
+    show_editor({"id": "reads_mqtt_none", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": ""}})
+    page.wait_for_timeout(400)
+    check("an MQTT control with an empty topic makes no reading call on open",
+          len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+    mark = len(reading_calls)
+    page.type("#sce-device-mqtt-state", "/x/y", delay=40)
+    page.wait_for_timeout(4000)
+    check("typing a topic, and waiting 4 seconds with focus in the box, makes no reading call",
+          len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+    page.click("#sce-device-name")
+    page.wait_for_timeout(500)
+    calls = reading_calls[mark:]
+    check("the topic box losing focus makes exactly one reading call, carrying the topic as typed",
+          len(calls) == 1 and calls[0]["device"].get("read", {}).get("mqtt") == "/x/y", json.dumps(calls))
+    cancel_editor()
+
+    mark = len(reading_calls)
+    show_editor({"id": "reads_mqtt_blur", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": ""}})
+    page.wait_for_timeout(400)
+    page.click("#sce-device-mqtt-state")
+    page.click("#sce-device-name")
+    page.wait_for_timeout(500)
+    check("the topic box losing focus while empty makes no reading call", len(reading_calls) == mark,
+          "calls=%d" % (len(reading_calls) - mark))
+    cancel_editor()
+
+    mark = len(reading_calls)
+    show_editor({"id": "reads_mqtt_field", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": "home/probe/state"}})
+    page.wait_for_timeout(400)
+    mark = len(reading_calls)
+    page.fill("#sce-device-mqtt-field", "temp")
+    page.wait_for_timeout(300)
+    page.click("#sce-device-name")
+    page.wait_for_timeout(500)
+    calls = reading_calls[mark:]
+    check("the JSON field box losing focus makes exactly one reading call, carrying the field as typed",
+          len(calls) == 1 and calls[0]["device"].get("read", {}).get("field") == "temp", json.dumps(calls))
+    cancel_editor()
+
+    mark = len(reading_calls)
+    show_editor({"id": "reads_mqtt_empty", "type": "readout", "name": "Reads mqtt empty",
+                 "read": {"mqtt": "home/probe/state", "live": False}})
+    page.wait_for_timeout(400)
+    first = len(reading_calls) - mark
+    page.wait_for_timeout(1500)
+    again = len(reading_calls) - mark
+    page.wait_for_timeout(1500)
+    check("an empty answer is read once more about a second later, and an empty answer to that is not read again",
+          first == 1 and again == 2 and len(reading_calls) - mark == 2, "first=%d again=%d end=%d"
+          % (first, again, len(reading_calls) - mark))
+    cancel_editor()
+
+    show_editor({"id": "reads_mqtt_cancel", "type": "readout", "name": "Reads mqtt empty", "read": {"mqtt": "home/probe/state"}})
+    page.wait_for_timeout(400)
+    mark = len(reading_calls)
+    page.type("#sce-device-mqtt-state", "2", delay=40)
+    page.wait_for_timeout(1500)
+    check("typing into the topic within the second cancels the reread: no further call", len(reading_calls) == mark,
+          "calls=%d" % (len(reading_calls) - mark))
+    cancel_editor()
+
+    show_editor({"id": "reads_mqtt_live", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": "home/probe/state"}})
+    page.wait_for_timeout(400)
+    mark = len(reading_calls)
+    page.wait_for_timeout(7000)
+    delta = len(reading_calls) - mark
+    check("with the tick on, an MQTT topic is read again about every 3 seconds (2 or 3 in 7 seconds)",
+          2 <= delta <= 3, "calls=%d" % delta)
+    cancel_editor()
+    mark = len(reading_calls)
+    page.wait_for_timeout(4000)
+    check("after the editor closes, no reading call is made over 4 seconds", len(reading_calls) == mark,
+          "calls=%d" % (len(reading_calls) - mark))
+
+    # Printer values never reads a control
+    mark = len(reading_calls)
+    show_editor({"id": "reads_values", "type": "readout", "name": "Reads values", "read": {"printer": "values"},
+                 "format": "{state}"})
+    page.wait_for_timeout(600)
+    page.fill("#sce-device-format", "{state} x")
+    page.wait_for_timeout(1000)
+    check("a Printer values control makes no reading call", len(reading_calls) == mark,
+          "calls=%d" % (len(reading_calls) - mark))
+    cancel_editor()
+
+    # held answers: a late one does not overwrite a newer one, and does not show on another control
+    READING_HOLD["Reads hold"] = 1
+    new_control("Reads hold", "readout")
+    page.fill("#sce-device-status", "echo h")
+    page.click("#sce-device-test")
+    page.wait_for_timeout(300)
+    READING_TEXT["Reads hold"] = "new"
+    page.click("#sce-device-test")
+    page.wait_for_timeout(400)
+    release_reading()
+    page.wait_for_timeout(300)
+    check("a held answer released after a newer answer does not overwrite it", reads_now() == "new", reads_now())
+    cancel_editor()
+
+    READING_TEXT["Reads hold"] = "old"
+    READING_HOLD["Reads hold"] = 1
+    new_control("Reads hold", "readout")
+    page.fill("#sce-device-status", "echo h")
+    page.click("#sce-device-test")
+    page.wait_for_timeout(300)
+    cancel_editor()
+    show_editor({"id": "reads_plugin_b", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read"}})
+    page.wait_for_timeout(400)
+    release_reading()
+    page.wait_for_timeout(300)
+    check("a held answer released after the editor opened on another control does not show there",
+          reads_now() == "on", reads_now())
+    cancel_editor()
+
+    new_control("Reads error", "readout")
+    page.fill("#sce-device-status", "echo e")
+    page.click("#sce-device-test")
+    page.wait_for_timeout(400)
+    check("an error answer shows in Reads now, marked as an error",
+          reads_now() == "bad read" and page.is_visible("#sce-device-editor .sce-reads-now .sce-format-error"),
+          reads_now())
+    cancel_editor()
+
+    # the {actual} and {target} help: only a printer temperature with no field
+    show_editor({"id": "reads_temp", "type": "readout", "name": "Reads temp",
+                 "read": {"printer": "temperature"}, "format": "{actual}"})
+    page.wait_for_timeout(300)
+    temp_help = "{actual} and {target}" in page.inner_text("#sce-device-editor")
+    cancel_editor()
+    show_editor({"id": "reads_temp_field", "type": "readout", "name": "Reads temp",
+                 "read": {"printer": "temperature", "field": "actual"}, "format": "{value}"})
+    page.wait_for_timeout(300)
+    field_help = "{actual} and {target}" in page.inner_text("#sce-device-editor")
+    cancel_editor()
+    show_editor({"id": "reads_plugin_help", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read"}, "format": "{value}"})
+    page.wait_for_timeout(300)
+    plugin_help = "{actual} and {target}" in page.inner_text("#sce-device-editor")
+    cancel_editor()
+    check("the {actual} and {target} help shows on a printer temperature with no field, and on no other control",
+          temp_help and not field_help and not plugin_help, "temp=%s field=%s plugin=%s" % (temp_help, field_help, plugin_help))
+
+
+WRAP_INTERVALS = """(() => { if (window.__sceTicks) return; window.__sceTicks = {};
+    const si = window.setInterval, ci = window.clearInterval;
+    window.setInterval = function (fn) { const id = si.apply(this, arguments);
+        if (String(fn).indexOf("plan.tick") >= 0) window.__sceTicks[id] = true; return id; };
+    window.clearInterval = function (id) { delete window.__sceTicks[id]; return ci.apply(this, arguments); };
+})()"""
+
+
+def reading_more_checks():
+    """Each item the reading rework put under a check: a failed call, Shows as before any reading, the Test button,
+    Printer values blocks, Source, Type, live and the pattern changes, the wait's timing, a spaces-only topic, and the
+    refresh interval the editor leaves behind."""
+    open_settings()
+    OFFERS["mqtt"] = True
+    new_control("Reads fail", "readout")
+    page.fill("#sce-device-status", "echo f")
+    page.click("#sce-device-test")
+    page.wait_for_timeout(500)
+    check("a reading call that fails shows its failure in Reads now, marked as an error",
+          reads_now() != "Not read yet" and page.is_visible("#sce-device-editor .sce-reads-now .sce-format-error"),
+          reads_now())
+    cancel_editor()
+
+    show_editor({"id": "reads_nothing", "type": "readout", "name": "Reads nothing", "status": "echo x"})
+    page.wait_for_timeout(400)
+    check("Shows as says nothing before any reading", shows_as() == "nothing", shows_as())
+    cancel_editor()
+
+    show_editor({"id": "reads_plugin_btn", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read"}})
+    page.wait_for_timeout(300)
+    plugin_buttons = page.locator("#sce-device-test").count()
+    cancel_editor()
+    show_editor({"id": "reads_mqtt_btn", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": "home/probe/state"}})
+    page.wait_for_timeout(300)
+    mqtt_buttons = page.locator("#sce-device-test").count()
+    cancel_editor()
+    check("a plugin read and an MQTT topic show no Test button", plugin_buttons == 0 and mqtt_buttons == 0,
+          "plugin=%d mqtt=%d" % (plugin_buttons, mqtt_buttons))
+
+    show_editor({"id": "reads_values2", "type": "readout", "name": "Reads values", "read": {"printer": "values"},
+                 "format": "{state}"})
+    page.wait_for_timeout(500)
+    reads_blocks = page.locator("#sce-device-editor .sce-reads-now").count()
+    shows_blocks = page.locator("#sce-device-editor .sce-format-shows").count()
+    cancel_editor()
+    check("a Printer values control shows no Reads now block and one Shows as block",
+          reads_blocks == 0 and shows_blocks == 1, "reads=%d shows=%d" % (reads_blocks, shows_blocks))
+
+    mark = len(reading_calls)
+    show_editor({"id": "reads_spaces", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": "   "}})
+    page.wait_for_timeout(400)
+    on_open = len(reading_calls) - mark
+    cancel_editor()
+    mark = len(reading_calls)
+    show_editor({"id": "reads_spaces_blur", "type": "readout", "name": "Reads mqtt", "read": {"mqtt": ""}})
+    page.wait_for_timeout(300)
+    page.type("#sce-device-mqtt-state", "  ", delay=40)
+    page.click("#sce-device-name")
+    page.wait_for_timeout(500)
+    on_blur = len(reading_calls) - mark
+    cancel_editor()
+    check("a topic of only spaces makes no reading call on open or on blur", on_open == 0 and on_blur == 0,
+          "open=%d blur=%d" % (on_open, on_blur))
+
+    show_editor({"id": "reads_wait", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+    page.wait_for_timeout(400)
+    base = len(reading_calls)
+    for i in range(5):
+        page.fill("#sce-device-format", "{value}%d" % i)
+        if i < 4:
+            page.wait_for_timeout(150)
+    page.wait_for_timeout(250)
+    before_last = len(reading_calls) - base
+    page.wait_for_timeout(250)
+    after_last = len(reading_calls) - base
+    check("several changes 150 ms apart make one read, about 300 ms after the last change, not the first",
+          before_last == 0 and after_last == 1, "at last+250=%d at last+500=%d" % (before_last, after_last))
+    cancel_editor()
+
+    show_editor({"id": "reads_src", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+    page.wait_for_timeout(400)
+    base = len(reading_calls)
+    page.select_option("#sce-device-source", "values")
+    page.wait_for_timeout(500)
+    at_values = len(reading_calls) - base
+    page.select_option("#sce-device-source", "other")
+    page.wait_for_timeout(600)
+    back = len(reading_calls) - base - at_values
+    cancel_editor()
+    check("a Source change on a plugin read makes one reading call about 300 ms later",
+          at_values == 0 and back == 1, "to values=%d back=%d" % (at_values, back))
+
+    show_editor({"id": "reads_typ", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+    page.wait_for_timeout(400)
+    base = len(reading_calls)
+    page.select_option("#sce-device-type", "action")
+    page.wait_for_timeout(600)
+    typed = len(reading_calls) - base
+    cancel_editor()
+    check("a Type change on a plugin read makes one reading call about 300 ms later", typed == 1, "calls=%d" % typed)
+
+    show_editor({"id": "reads_live", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+    page.wait_for_timeout(400)
+    base = len(reading_calls)
+    page.check("#sce-device-live")
+    page.wait_for_timeout(600)
+    ticked = len(reading_calls) - base
+    cancel_editor()
+    check("a live-updates change on a plugin read makes one reading call about 300 ms later", ticked == 1,
+          "calls=%d" % ticked)
+
+    show_editor({"id": "reads_plugin_sw", "type": "switch", "name": "Reads plugin switch",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False},
+                 "on_pattern": "^on$", "off_pattern": "^off$"})
+    page.wait_for_timeout(400)
+    base = len(reading_calls)
+    page.fill("#sce-device-on", "^on$x")
+    page.wait_for_timeout(600)
+    on_calls = len(reading_calls) - base
+    base = len(reading_calls)
+    page.fill("#sce-device-off", "^off$x")
+    page.wait_for_timeout(600)
+    off_calls = len(reading_calls) - base
+    cancel_editor()
+    check("a plugin switch: an On pattern change makes one reading call about 300 ms later", on_calls == 1,
+          "calls=%d" % on_calls)
+    check("a plugin switch: an Off pattern change makes one reading call about 300 ms later", off_calls == 1,
+          "calls=%d" % off_calls)
+
+    new_control("Reads status switch", "switch")
+    page.fill("#sce-device-status", "echo 42")
+    page.click("#sce-device-test")
+    page.wait_for_timeout(500)
+    base = len(reading_calls)
+    page.fill("#sce-device-on", "42")
+    page.wait_for_timeout(600)
+    calls = reading_calls[base:]
+    check("a tested status switch: an On pattern change makes one call that carries the kept output",
+          len(calls) == 1 and calls[0].get("output") == "42" and calls[0].get("exit") == 0, json.dumps(calls))
+    base = len(reading_calls)
+    page.fill("#sce-device-off", "nope")
+    page.wait_for_timeout(600)
+    calls = reading_calls[base:]
+    check("a tested status switch: an Off pattern change makes one call that carries the kept output",
+          len(calls) == 1 and calls[0].get("output") == "42" and calls[0].get("exit") == 0, json.dumps(calls))
+    cancel_editor()
+
+    # item 5: a re-read from an empty answer that is still pending when a second empty answer starts its own second
+    # must not fire early; the second re-read comes about a second after the second empty answer
+    mark = len(reading_calls)
+    show_editor({"id": "reads_reread_pair", "type": "readout", "name": "Reads mqtt empty",
+                 "read": {"mqtt": "home/probe/state", "live": False}})
+    page.wait_for_timeout(500)
+    page.fill("#sce-device-format", "{value}x")
+    page.wait_for_timeout(1000)
+    early = len(reading_calls) - mark
+    page.wait_for_timeout(800)
+    late = len(reading_calls) - mark
+    cancel_editor()
+    check("the second empty answer's re-read comes about a second after it, not after the first",
+          early == 2 and late == 3, "at about 1.5 s=%d at about 2.3 s=%d" % (early, late))
+
+    page.evaluate(WRAP_INTERVALS)
+    show_editor({"id": "reads_tick", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read"}})
+    page.wait_for_timeout(300)
+    live_open = page.evaluate("Object.keys(window.__sceTicks).length")
+    cancel_editor()
+    page.wait_for_timeout(300)
+    live_closed = page.evaluate("Object.keys(window.__sceTicks).length")
+    check("after the editor closes, no refresh interval stays live", live_open >= 1 and live_closed == 0,
+          "open=%d closed=%d" % (live_open, live_closed))
 
 
 def main():
