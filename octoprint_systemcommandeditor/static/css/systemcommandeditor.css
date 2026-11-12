@@ -341,7 +341,8 @@
 }
 
 /* a printer values control's Format: the box, what it shows as, then the names it can pick, read as one block */
-#sce-device-editor .sce-format-shows {
+#sce-device-editor .sce-format-shows,
+#sce-editor .sce-format-shows {
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -352,11 +353,13 @@
   border-radius: 0 3px 3px 0;
 }
 
-#sce-device-editor .sce-format-shows.sce-format-error {
+#sce-device-editor .sce-format-shows.sce-format-error,
+#sce-editor .sce-format-shows.sce-format-error {
   border-left-color: #c80000;
 }
 
 #sce-device-editor .sce-format-shows-label,
+#sce-editor .sce-format-shows-label,
 #sce-device-editor .sce-values-head {
   font-size: 11px;
   letter-spacing: 0.04em;
@@ -364,7 +367,8 @@
   opacity: 0.65;
 }
 
-#sce-device-editor .sce-format-shows-label {
+#sce-device-editor .sce-format-shows-label,
+#sce-editor .sce-format-shows-label {
   flex: none;
 }
 
@@ -380,10 +384,18 @@
 }
 
 /* the state a control shows under Shows as, for a control that is not Printer values: styled as its preview */
-#sce-device-editor .sce-shows-as-state {
+#sce-device-editor .sce-shows-as-state,
+#sce-editor .sce-shows-as-state {
   min-width: 0;
   font-weight: bold;
   overflow-wrap: anywhere;
+}
+
+/* an error on a read line, in either dialog: its text in the error colour, not bold */
+#sce-device-editor .sce-format-shows.sce-format-error .sce-shows-as-state,
+#sce-editor .sce-format-shows.sce-format-error .sce-shows-as-state {
+  color: #c80000;
+  font-weight: normal;
 }
 
 #sce-device-editor .sce-format-empty {

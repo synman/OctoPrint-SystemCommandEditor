@@ -157,6 +157,7 @@ held_previews = []
 # READING_TEXT is what a control's read says, by control name; READING_HOLD counts how many of a control's calls are
 # held until release_reading answers them, so a late answer can arrive after a newer one or after the editor moved on
 reading_calls = []
+reading_times = []
 held_readings = []
 READING_TEXT = {"Reads status": "42", "Reads long": "x" * 200, "Reads plugin": "on", "Reads plugin off": "on",
                 "Reads mqtt": "live", "Reads mqtt empty": "", "Reads hold": "old", "Reads error": ""}
@@ -164,6 +165,10 @@ READING_HOLD = {}
 # a control whose reading call is answered with a server error, so the editor's failure path runs
 READING_FAIL = {"Reads fail"}
 READING_TEXT.update({"Reads switch": "42", "Reads status switch": "42", "Reads plugin switch": "on"})
+READING_TEXT.update({"Matches sw": "on", "Matches status sw": "on", "Matches exit": "", "Choice plugin": "on",
+                     "Choice plugin b": "off", "Choice status": "on", "Choice mqtt set": "", "Choice live": "on"})
+# the exit code a plugin read answers with when the control is not in this table: 0
+READING_EXIT = {"Matches exit": 1}
 # the offers call the editor makes when it opens: what the probe answers (MQTT installed or not) and the calls it saw
 OFFERS = {"mqtt": False}
 offers_calls = []
@@ -251,6 +256,7 @@ def handle_presets(route, request):
     if body.get("command") == "reading":
         # a control's reading: recorded, answered from READING_TEXT, never forwarded; a held one waits for release
         reading_calls.append(copy.deepcopy(body))
+        reading_times.append(time.time())
         answer = json.dumps(reading_answer(body))
         name = (body.get("device") or {}).get("name")
         if name in READING_FAIL:
@@ -2539,7 +2545,7 @@ def run_probe():
         source_checks()
         open_checks()
         empty_format_checks()
-        for group in (values_checks, reading_checks, reading_more_checks):
+        for group in (values_checks, reading_checks, reading_more_checks, match_checks):
             try:
                 group()
             except Exception as err:
@@ -2567,7 +2573,24 @@ def reading_answer(body):
     else:
         if name == "Reads error":
             return {"state": None, "output": "", "exit": None, "error": "bad read"}
-        text, exit_code = READING_TEXT.get(name, ""), 0
+        text, exit_code = READING_TEXT.get(name, ""), READING_EXIT.get(name, 0)
+    if "choices" in body:
+        # a choice read: the output when it is one of the choices, else unknown
+        state = text if text in (body.get("choices") or []) else "unknown"
+        return {"state": state, "output": text[:200], "exit": exit_code, "error": None}
+    if device.get("type") == "switch":
+        # a switch: the On pattern, then the Off pattern, searched in the output; with both empty, exit 0 is on
+        on_pattern = (device.get("on_pattern") or "").strip()
+        off_pattern = (device.get("off_pattern") or "").strip()
+        if not on_pattern and not off_pattern:
+            state = "on" if exit_code == 0 else "off"
+        elif on_pattern and re.search(on_pattern, text):
+            state = "on"
+        elif off_pattern and re.search(off_pattern, text):
+            state = "off"
+        else:
+            state = "unknown"
+        return {"state": state, "output": text[:200], "exit": exit_code, "error": None}
     fmt = device.get("format") or ""
     state = fmt.replace("{value}", text) if fmt else text
     return {"state": state, "output": text[:200], "exit": exit_code, "error": None}
@@ -3009,6 +3032,505 @@ def reading_more_checks():
     live_closed = page.evaluate("Object.keys(window.__sceTicks).length")
     check("after the editor closes, no refresh interval stays live", live_open >= 1 and live_closed == 0,
           "open=%d closed=%d" % (live_open, live_closed))
+
+
+def match_checks():
+    """The Matches line of a switch, the Choice line and Reads now of a choice command, and the read lines' style. Each
+    scenario is one step: a step that throws fails its own named check and the steps after it still run."""
+    open_settings()
+    OFFERS["mqtt"] = True
+    probe_read = {"plugin": "probe", "helper": "probe_read", "live": False}
+    page_errors = []
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    shared = {}
+
+    def text_of(selector):
+        # a missing element reads as "", so a broken line fails its named check instead of raising
+        found = page.locator(selector)
+        return found.first.inner_text(timeout=2000) if found.count() else ""
+
+    def style_of(selector, nth=0):
+        return page.evaluate("""([sel, nth]) => { const el = document.querySelectorAll(sel)[nth];
+            if (!el) return null;
+            const label = el.querySelector('.sce-format-shows-label'), text = el.querySelector('.sce-shows-as-state');
+            const cs = getComputedStyle(el);
+            return {border: cs.borderLeftWidth, background: cs.backgroundColor,
+                    label: label ? getComputedStyle(label).textTransform : null,
+                    weight: text ? getComputedStyle(text).fontWeight : null,
+                    color: text ? getComputedStyle(text).color : null}; }""", [selector, nth])
+
+    def text_color(selector):
+        return page.evaluate("""(sel) => { const el = document.querySelector(sel);
+            return el ? getComputedStyle(el).color : null; }""", selector)
+
+    def left_border(selector):
+        return page.evaluate("""(sel) => { const el = document.querySelector(sel);
+            return el ? getComputedStyle(el).borderLeftColor : null; }""", selector)
+
+    def matches_text():
+        return text_of("#sce-device-editor .sce-matches-text")
+
+    def open_choice(group, value, role="choice"):
+        page.evaluate(
+            """(e) => { ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).editor.show(e); }""",
+            {"action": "choice_probe", "name": "Choice cmd", "command": "echo x", "group": group, "role": role,
+             "value": value})
+        wait_visible("#sce-editor")
+
+    def choice_line():
+        return text_of("#sce-editor .sce-choice-match")
+
+    def reads_text():
+        return text_of("#sce-editor .sce-choice-reads-text")
+
+    def close_choice():
+        page.locator("#sce-editor .modal-footer .btn:has-text('Cancel')").click()
+        wait_hidden("#sce-editor")
+
+    def hide_dialogs():
+        try:
+            page.evaluate("() => { $('#sce-editor, #sce-device-editor').modal('hide'); }")
+            page.wait_for_timeout(400)
+        except Exception:
+            pass
+
+    def step(name, fn):
+        try:
+            fn()
+        except Exception as err:
+            check(name, False, "threw: " + str(err).splitlines()[0][:150])
+            hide_dialogs()
+
+    def first_call(mark):
+        calls = reading_calls[mark:]
+        return calls, (calls[0] if calls else {})
+
+    def device_of(call):
+        return call.get("device") or {}
+
+    # --- the control editor: a switch's Matches line ---
+    def switch_row(name, on_pat, off_pat, want):
+        def run():
+            show_editor({"id": "match_row", "type": "switch", "name": name, "read": probe_read,
+                         "on_pattern": on_pat, "off_pattern": off_pat})
+            page.wait_for_timeout(400)
+            got = matches_text()
+            cancel_editor()
+            check("Matches of a switch reads %r for %s, %r and the output" % (want, name, on_pat), got == want,
+                  repr(got))
+        return run
+
+    step("a switch whose On pattern matches its output shows On", switch_row("Matches sw", "on", "", "On"))
+    step("a switch whose Off pattern matches its output shows Off", switch_row("Matches sw", "x", "on", "Off"))
+    step("a switch with neither pattern matching shows the Unknown line",
+         switch_row("Matches sw", "x", "y", "Neither: the menu shows Unknown"))
+    step("a switch with both patterns empty reads the exit code: 0 shows On",
+         switch_row("Matches sw", "", "", "No patterns: the exit code decides, and it reads On"))
+    step("a switch whose patterns are only spaces reads the exit code too",
+         switch_row("Matches sw", "  ", " ", "No patterns: the exit code decides, and it reads On"))
+    step("a switch with both patterns empty reads the exit code: 1 shows Off",
+         switch_row("Matches exit", "", "", "No patterns: the exit code decides, and it reads Off"))
+
+    def style_matches():
+        show_editor({"id": "style_readout", "type": "readout", "name": "Reads plugin", "read": probe_read,
+                     "format": "{value}"})
+        page.wait_for_timeout(400)
+        shown_as = style_of("#sce-device-editor .sce-format-shows")
+        cancel_editor()
+        show_editor({"id": "style_switch", "type": "switch", "name": "Matches sw", "read": probe_read,
+                     "on_pattern": "on", "off_pattern": ""})
+        page.wait_for_timeout(400)
+        matches = style_of("#sce-device-editor .sce-format-shows")
+        cancel_editor()
+        check("the Matches line is styled like the Shows as strip beside the Format box",
+              shown_as is not None and shown_as == matches, "shows_as=%s matches=%s" % (shown_as, matches))
+        shared["strip"] = shown_as
+    step("the Matches line is styled like the Shows as strip beside the Format box", style_matches)
+
+    def switch_error():
+        show_editor({"id": "match_error", "type": "switch", "name": "Reads error", "read": probe_read,
+                     "on_pattern": "on", "off_pattern": ""})
+        page.wait_for_timeout(400)
+        err = page.locator("#sce-device-editor .sce-format-shows.sce-format-error .sce-matches-text")
+        shown = text_of("#sce-device-editor .sce-format-shows.sce-format-error .sce-matches-text")
+        colour = text_color("#sce-device-editor .sce-format-shows.sce-format-error .sce-shows-as-state")
+        border = left_border("#sce-device-editor .sce-format-shows.sce-format-error")
+        cancel_editor()
+        check("an error answer shows in a switch's Matches, marked as an error, in the error colour with a red left border",
+              err.count() == 1 and shown == "bad read" and colour == "rgb(200, 0, 0)" and border == "rgb(200, 0, 0)",
+              "shown=%r colour=%s border=%s" % (shown, colour, border))
+    step("an error answer shows in a switch's Matches, marked as an error", switch_error)
+
+    def switch_pattern_change():
+        show_editor({"id": "match_change", "type": "switch", "name": "Matches sw", "read": probe_read,
+                     "on_pattern": "on", "off_pattern": ""})
+        page.wait_for_timeout(400)
+        base = len(reading_calls)
+        page.fill("#sce-device-on", "onx")
+        page.wait_for_timeout(250)
+        before = len(reading_calls) - base
+        page.wait_for_timeout(250)
+        after = len(reading_calls) - base
+        got = matches_text()
+        cancel_editor()
+        check("a switch's pattern change makes one reading call about 300 ms later, and Matches follows it",
+              before == 0 and after == 1 and got == "Neither: the menu shows Unknown",
+              "at +250=%d at +500=%d shows=%r" % (before, after, got))
+    step("a switch's pattern change makes one reading call about 300 ms later", switch_pattern_change)
+
+    def status_switch():
+        new_control("Matches status sw", "switch")
+        page.fill("#sce-device-status", "echo on")
+        page.fill("#sce-device-on", "on")
+        page.wait_for_timeout(400)
+        mark = len(reading_calls)
+        before_test = matches_text()
+        check("a shell status switch shows Not read yet in Matches before Test, with no reading call",
+              before_test == "Not read yet" and len(reading_calls) == mark, repr(before_test))
+        page.click("#sce-device-test")
+        page.wait_for_timeout(500)
+        check("after Test a shell status switch's Matches follows the output", matches_text() == "On",
+              matches_text())
+        mark = len(reading_calls)
+        page.fill("#sce-device-on", "onx")
+        page.wait_for_timeout(600)
+        calls, call = first_call(mark)
+        check("a switch's pattern change after Test makes one call carrying the kept output, and Matches follows it",
+              len(calls) == 1 and call.get("output") == "on" and call.get("exit") == 0
+              and matches_text() == "Neither: the menu shows Unknown", json.dumps(calls))
+        cancel_editor()
+    step("a shell status switch shows Not read yet in Matches before Test", status_switch)
+
+    def values_switch():
+        show_editor({"id": "match_values", "type": "switch", "name": "Matches values", "read": {"printer": "values"},
+                     "on_pattern": "on", "off_pattern": ""})
+        page.wait_for_timeout(400)
+        no_matches = page.locator("#sce-device-editor .sce-matches").count() + page.locator(
+            "#sce-device-editor .sce-format-shows .sce-matches-text").count()
+        cancel_editor()
+        check("a switch on Printer values shows no Matches line", no_matches == 0, "count=%d" % no_matches)
+    step("a switch on Printer values shows no Matches line", values_switch)
+
+    # --- the command editor: the controls join the settings' list unsaved, then choice commands are opened on them ---
+    def add_controls():
+        page.evaluate(
+            """(list) => { const vm = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'));
+                list.forEach((d) => vm.devices.push(d)); }""",
+            [{"id": "choice_plugin", "type": "selector", "name": "Choice plugin", "read": probe_read},
+             {"id": "choice_plugin_b", "type": "selector", "name": "Choice plugin b", "read": probe_read},
+             {"id": "choice_status", "type": "selector", "name": "Choice status", "status": "echo on"},
+             {"id": "choice_error", "type": "selector", "name": "Reads error", "read": probe_read},
+             {"id": "choice_status_empty", "type": "selector", "name": "Choice status empty", "status": ""},
+             {"id": "choice_values", "type": "selector", "name": "Choice values", "read": {"printer": "values"}},
+             {"id": "choice_mqtt", "type": "selector", "name": "Choice mqtt", "read": {"mqtt": ""}},
+             {"id": "choice_mqtt_set", "type": "selector", "name": "Choice mqtt set", "read": {"mqtt": "home/x/state"}},
+             {"id": "choice_live", "type": "selector", "name": "Choice live",
+              "read": {"plugin": "probe", "helper": "probe_read"}},
+             {"id": "choice_fail", "type": "selector", "name": "Reads fail", "read": probe_read}])
+    step("the choice command editor's controls join the settings list", add_controls)
+
+    def open_and_read():
+        mark = len(reading_calls)
+        open_choice("choice_plugin", "on")
+        page.wait_for_timeout(400)
+        calls, call = first_call(mark)
+        check("a choice command on a plugin read makes exactly one reading call on open, carrying its value as its choice",
+              len(calls) == 1 and call.get("choices") == ["on"] and device_of(call).get("name") == "Choice plugin",
+              json.dumps(calls))
+        check("Reads now of a choice command shows the reading", reads_text() == "on", repr(reads_text()))
+        check("a value equal to the control's reading shows Matches this choice", choice_line() == "Matches this choice",
+              choice_line())
+        shared["choice_strip"] = style_of("#sce-editor .sce-format-shows", 0)
+        shared["choice_line_strip"] = style_of("#sce-editor .sce-format-shows", 1)
+        check("Reads now and the choice line are styled like the Shows as strip",
+              shared.get("strip") is not None and shared["choice_strip"] == shared["strip"]
+              and shared["choice_line_strip"] == shared["strip"],
+              "strip=%s reads=%s choice=%s" % (shared.get("strip"), shared["choice_strip"],
+                                               shared["choice_line_strip"]))
+        mark = len(reading_calls)
+        page.fill("#sce-editor-value", "off")
+        page.wait_for_timeout(250)
+        early = len(reading_calls) - mark
+        page.wait_for_timeout(500)
+        calls, call = first_call(mark)
+        check("typing a value makes exactly one reading call about 300 ms later, carrying the new value as its choice",
+              early == 0 and len(calls) == 1 and call.get("choices") == ["off"], "at +250=%d %s"
+              % (early, json.dumps(calls)))
+        check("a value that is not the control's reading shows Does not match",
+              choice_line() == "Does not match: the control reads something else now", choice_line())
+        page.fill("#sce-editor-value", "")
+        page.wait_for_timeout(700)
+        check("an empty value shows Type the value this choice reads as",
+              choice_line() == "Type the value this choice reads as", choice_line())
+        check("a plugin read choice command shows no Test button", page.locator("#sce-editor-test").count() == 0)
+        close_choice()
+    step("a choice command on a plugin read makes exactly one reading call on open", open_and_read)
+
+    def live_off_open():
+        open_choice("choice_plugin", "on")
+        page.wait_for_timeout(400)
+        mark = len(reading_calls)
+        page.wait_for_timeout(7000)
+        check("a choice command on a plugin read with live updates off is not read again while its editor is open",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+    step("a choice command on a plugin read with live updates off is not read again while its editor is open",
+         live_off_open)
+
+    def status_choice():
+        mark = len(reading_calls)
+        open_choice("choice_status", "on")
+        page.wait_for_timeout(400)
+        check("a choice command on a shell status control makes no reading call on open",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        check("opening a choice command clears Reads now to Not read yet, before any reading arrives",
+              reads_text() == "Not read yet", repr(reads_text()))
+        page.type("#sce-editor-value", "x", delay=40)
+        page.wait_for_timeout(1200)
+        check("a shell status choice command makes no reading call while its value is typed",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        check("a shell status choice command shows a Test button, enabled with a status command",
+              page.locator("#sce-editor-test").count() == 1 and page.is_enabled("#sce-editor-test"))
+        page.fill("#sce-editor-value", "on")
+        page.wait_for_timeout(300)
+        mark = len(reading_calls)
+        page.click("#sce-editor-test")
+        page.wait_for_timeout(500)
+        calls, call = first_call(mark)
+        check("Test on a shell status choice command makes one reading call, carrying its choice and no output",
+              len(calls) == 1 and "output" not in call and call.get("choices") == ["on"]
+              and device_of(call).get("status") == "echo on", json.dumps(calls))
+        check("after Test the choice line shows Matches this choice", choice_line() == "Matches this choice",
+              choice_line())
+        mark = len(reading_calls)
+        page.fill("#sce-editor-value", "off")
+        page.wait_for_timeout(700)
+        calls, call = first_call(mark)
+        check("a value change after Test makes one call carrying the kept output and the new choice",
+              len(calls) == 1 and call.get("output") == "on" and call.get("exit") == 0
+              and call.get("choices") == ["off"], json.dumps(calls))
+        check("the value change after Test shows Does not match",
+              choice_line() == "Does not match: the control reads something else now", choice_line())
+        close_choice()
+    step("a choice command on a shell status control makes no reading call on open", status_choice)
+
+    def device_change():
+        open_choice("choice_plugin", "on")
+        page.wait_for_timeout(300)
+        mark = len(reading_calls)
+        page.select_option("#sce-editor-device", label="Choice plugin b")
+        page.wait_for_timeout(400)
+        calls, call = first_call(mark)
+        check("changing the control of a choice command makes exactly one reading call, for the new control",
+              len(calls) == 1 and device_of(call).get("name") == "Choice plugin b" and call.get("choices") == ["on"],
+              json.dumps(calls))
+        close_choice()
+    step("changing the control of a choice command makes exactly one reading call, for the new control", device_change)
+
+    def close_then_reopen():
+        open_choice("choice_live", "on")
+        page.wait_for_timeout(300)
+        close_choice()
+        mark = len(reading_calls)
+        page.wait_for_timeout(4000)
+        check("no reading call for a choice command is made over 4 seconds after its editor closes",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        mark = len(reading_calls)
+        open_choice("choice_live", "on")
+        page.wait_for_timeout(400)
+        check("reopening the same choice command after its editor closed makes exactly one reading call",
+              len(reading_calls) - mark == 1, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+    step("no reading call for a choice command is made over 4 seconds after its editor closes", close_then_reopen)
+
+    def role_away():
+        open_choice("choice_live", "on")
+        page.wait_for_timeout(300)
+        mark = len(reading_calls)
+        page.select_option("#sce-editor .sce-role", value="")
+        page.wait_for_timeout(4000)
+        check("changing the role of a live choice command away from choice makes no reading call, now or over 4 seconds",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+    step("changing the role of a live choice command away from choice makes no reading call", role_away)
+
+    def role_to_choice():
+        mark = len(reading_calls)
+        open_choice("choice_plugin", "on", role="")
+        page.wait_for_timeout(400)
+        check("a command on a control without the choice role makes no reading call",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        mark = len(reading_calls)
+        page.select_option("#sce-editor .sce-role", value="choice")
+        page.wait_for_timeout(400)
+        calls, call = first_call(mark)
+        check("choosing the choice role on a plugin read control makes exactly one reading call, carrying its value",
+              len(calls) == 1 and call.get("choices") == ["on"], json.dumps(calls))
+        close_choice()
+    step("a command on a control without the choice role makes no reading call", role_to_choice)
+
+    def values_choice():
+        mark = len(reading_calls)
+        open_choice("choice_values", "on")
+        page.wait_for_timeout(400)
+        check("a choice command on a Printer values control makes no reading call",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+    step("a choice command on a Printer values control makes no reading call", values_choice)
+
+    def mqtt_choice():
+        mark = len(reading_calls)
+        open_choice("choice_mqtt", "on")
+        page.wait_for_timeout(400)
+        check("a choice command on an MQTT control with an empty topic makes no reading call",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+        mark = len(reading_calls)
+        open_choice("choice_mqtt_set", "on")
+        page.wait_for_timeout(400)
+        first = len(reading_calls) - mark
+        page.wait_for_timeout(1300)
+        again = len(reading_calls) - mark
+        check("a choice command on an MQTT topic reads it on open, and an empty answer is read once more a second later",
+              first == 1 and again == 2, "first=%d again=%d" % (first, again))
+        close_choice()
+    step("a choice command on an MQTT topic reads it on open", mqtt_choice)
+
+    def failing_choice():
+        open_choice("choice_fail", "on")
+        page.wait_for_timeout(500)
+        shown = text_of("#sce-editor .sce-format-shows.sce-format-error .sce-choice-reads-text")
+        check("a reading call that fails shows its failure under Reads now of a choice command, marked as an error",
+              shown == "Could not read", repr(shown))
+        close_choice()
+    step("a reading call that fails shows its failure under Reads now", failing_choice)
+
+    def status_empty():
+        open_choice("choice_status_empty", "on")
+        page.wait_for_timeout(300)
+        btn = page.locator("#sce-editor-test")
+        check("a shell status choice command with no status command has a Test button, disabled",
+              btn.count() == 1 and btn.is_disabled(), "count=%d" % btn.count())
+        close_choice()
+    step("a shell status choice command with no status command has a Test button, disabled", status_empty)
+
+    def trimmed_value():
+        open_choice("choice_plugin", "on")
+        page.wait_for_timeout(400)
+        mark = len(reading_calls)
+        page.fill("#sce-editor-value", " on ")
+        page.wait_for_timeout(700)
+        calls, call = first_call(mark)
+        check("a value with spaces around it is read as its trimmed text, and matches the reading",
+              len(calls) == 1 and call.get("choices") == ["on"] and choice_line() == "Matches this choice",
+              json.dumps(calls))
+        close_choice()
+    step("a value with spaces around it is read as its trimmed text", trimmed_value)
+
+    def live_tick():
+        open_choice("choice_live", "on")
+        page.wait_for_timeout(300)
+        mark = len(reading_calls)
+        page.wait_for_timeout(7000)
+        delta = len(reading_calls) - mark
+        check("with the tick on, a choice command's plugin read is read again about every 3 seconds (2 or 3 in 7 seconds)",
+              2 <= delta <= 3, "calls=%d" % delta)
+        close_choice()
+    step("with the tick on, a choice command's plugin read is read again about every 3 seconds", live_tick)
+
+    def role_less_after_choice():
+        # the choice command before this one leaves the role choice, so a command opened with no role must not inherit it
+        open_choice("choice_plugin_b", "on")
+        page.wait_for_timeout(300)
+        close_choice()
+        mark = len(reading_calls)
+        open_choice("choice_plugin", "on", role="")
+        page.wait_for_timeout(400)
+        check("a command with no role, opened right after a choice command, makes no reading call",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+    step("a command with no role, opened right after a choice command, makes no reading call", role_less_after_choice)
+
+    def no_group():
+        mark = len(reading_calls)
+        page.evaluate(
+            """(e) => { ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).editor.show(e); }""",
+            {"action": "nocontrol_probe", "name": "No control cmd", "command": "echo n", "role": "choice", "value": "on"})
+        wait_visible("#sce-editor")
+        page.wait_for_timeout(400)
+        check("a choice role on a command not on a control makes no reading call",
+              len(reading_calls) == mark, "calls=%d" % (len(reading_calls) - mark))
+        close_choice()
+    step("a choice role on a command not on a control makes no reading call", no_group)
+
+    def error_choice():
+        open_choice("choice_error", "on")
+        page.wait_for_timeout(400)
+        shown = text_of("#sce-editor .sce-format-shows.sce-format-error .sce-choice-reads-text")
+        colour = text_color("#sce-editor .sce-format-shows.sce-format-error .sce-shows-as-state")
+        border = left_border("#sce-editor .sce-format-shows.sce-format-error")
+        check("an error answer shows under Reads now of a choice command, marked as an error, in the error colour with a red left border",
+              shown == "bad read" and colour == "rgb(200, 0, 0)" and border == "rgb(200, 0, 0)",
+              "shown=%r colour=%s border=%s" % (shown, colour, border))
+        check("the choice line of an error answer is empty", choice_line() == "", repr(choice_line()))
+        close_choice()
+    step("an error answer shows under Reads now of a choice command, marked as an error", error_choice)
+
+    def typing_key_by_key():
+        open_choice("choice_plugin", "on")
+        page.wait_for_timeout(300)
+        page.fill("#sce-editor-value", "")
+        page.wait_for_timeout(500)
+        mark = len(reading_calls)
+        for i, ch in enumerate("abcdefgh"):
+            page.type("#sce-editor-value", ch, delay=0)
+            if i < 7:
+                page.wait_for_timeout(80)
+        t_last = time.time()
+        page.wait_for_timeout(500)
+        calls = reading_calls[mark:]
+        early = sum(1 for t in reading_times[mark:] if t < t_last)
+        check("typing a choice value key by key, 80 ms apart, makes one read, after the last key",
+              len(calls) == 1 and early == 0 and calls[0].get("choices") == ["abcdefgh"],
+              "calls=%d before the last key=%d" % (len(calls), early))
+        close_choice()
+    step("typing a choice value key by key, 80 ms apart, makes one read, after the last key", typing_key_by_key)
+
+    def reread_not_early():
+        open_choice("choice_mqtt_set", "on")
+        page.wait_for_timeout(500)
+        mark = len(reading_calls)
+        page.fill("#sce-editor-value", "x")
+        page.wait_for_timeout(900)
+        early = len(reading_calls) - mark
+        page.wait_for_timeout(700)
+        later = len(reading_calls) - mark
+        check("a reread after an empty answer waits 1 s after the latest empty answer, not after an older one",
+              early == 1 and later == 2, "at +0.9 s=%d at +1.6 s=%d" % (early, later))
+        close_choice()
+    step("a reread after an empty answer waits 1 s after the latest empty answer", reread_not_early)
+
+    def no_control_value():
+        page.evaluate(
+            """(e) => { ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).editor.show(e); }""",
+            {"action": "nocontrol_value", "name": "No control value", "command": "echo v", "role": "choice",
+             "value": ""})
+        wait_visible("#sce-editor")
+        page.wait_for_timeout(300)
+        mark = len(reading_calls)
+        errors = len(page_errors)
+        # no control is in reach from the page, so the value box's set is made directly: a typed value on this command
+        page.evaluate("() => { ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor')).editor.value('typed'); }")
+        page.wait_for_timeout(700)
+        check("typing a value on a choice command with no control makes no reading call and no page error",
+              len(reading_calls) == mark and len(page_errors) == errors,
+              "calls=%d errors=%s" % (len(reading_calls) - mark, page_errors[errors:]))
+        close_choice()
+    step("typing a value on a choice command with no control makes no reading call and no page error",
+         no_control_value)
+
+    hide_dialogs()
+
 
 
 def main():

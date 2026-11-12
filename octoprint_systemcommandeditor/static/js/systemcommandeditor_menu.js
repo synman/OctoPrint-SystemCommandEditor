@@ -749,8 +749,33 @@
         return [{do: "timer", on: false}];
     };
 
+    // What a switch's Matches line and a choice command's Choice line say, as ids. Pure: no DOM, no ko. shown is the
+    // answer the read plan shows (null before any answer). switchLine checks the On and Off patterns against the
+    // answer's state; choiceLine checks the value box against the state a choice read gives.
+    const matchLine = {
+        switchLine(onPattern, offPattern, shown) {
+            if (!shown) return "notread";
+            if (shown.error) return "error";
+            if (!String(onPattern || "").trim() && !String(offPattern || "").trim()) {
+                return shown.state === "on" ? "exit-on" : "exit-off";
+            }
+            if (shown.state === "on") return "on";
+            if (shown.state === "off") return "off";
+            return "neither";
+        },
+        choiceLine(value, shown) {
+            if (!shown) return "notread";
+            if (shown.error) return "error";
+            const typed = String(value || "").trim();
+            if (!typed) return "empty";
+            if (shown.state === typed) return "match";
+            return "nomatch";
+        }
+    };
+
     const SceModel = {
         ReadPlan: ReadPlan,
+        matchLine: matchLine,
         source: sourcePick,
         PRESET_KINDS: PRESET_KINDS,
         presetKind: presetKind,

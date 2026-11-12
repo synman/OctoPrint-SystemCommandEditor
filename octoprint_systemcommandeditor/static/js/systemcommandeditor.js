@@ -290,10 +290,60 @@ $(function () {
         };
     }
 
+    // The one driver that carries a ReadPlan's effects out, shared by the command editor and the control editor. It makes
+    // the reading calls the plan asks for, runs its wait, reread and refresh timers, and publishes the answer the plan
+    // shows. Each editor passes only what differs: the body of its reading call (requestBody) and the observable its
+    // shown answer goes to (shown). The plan's own rules stay in SceModel.ReadPlan.
+    function ReadDriver(plan, requestBody, shown) {
+        const self = this;
+        let waitTimer = null;
+        let rereadTimer = null;
+        let tickTimer = null;
+        const failureText = () => gettext("Could not read");
+        const askReading = (seq, output, exit) => {
+            const body = requestBody();
+            if (output !== undefined) {
+                body.output = output;
+                body.exit = exit;
+            }
+            OctoPrint.simpleApiCommand("systemcommandeditor", "reading", body)
+                .done((response) => self.answer(seq, response))
+                .fail(() => self.answer(seq, {state: null, output: "", exit: null, error: failureText()}));
+        };
+        const carry = (effects) => {
+            (effects || []).forEach((effect) => {
+                if (effect.do === "run") askReading(effect.seq);
+                else if (effect.do === "evaluate") askReading(effect.seq, effect.output, effect.exit);
+                else if (effect.do === "wait") {
+                    window.clearTimeout(waitTimer);
+                    waitTimer = window.setTimeout(() => self.drive(plan.waited()), 300);
+                } else if (effect.do === "reread") {
+                    window.clearTimeout(rereadTimer);
+                    rereadTimer = window.setTimeout(() => self.drive(plan.reread()), 1000);
+                } else if (effect.do === "timer") {
+                    window.clearInterval(tickTimer);
+                    tickTimer = effect.on ? window.setInterval(() => self.drive(plan.tick()), VALUES_REFRESH_MS) : null;
+                }
+            });
+        };
+        // every call to the plan goes through here: its effects are carried out and the shown answer is published
+        self.drive = (effects) => {
+            carry(effects);
+            shown(plan.shown);
+        };
+        self.answer = (seq, response) => {
+            const taken = plan.answer(seq, response);
+            shown(plan.shown);
+            carry(taken.effects);
+        };
+    }
+
     function SystemCommandEditorEditor(owner) {
         const self = this;
 
         self._deferred = undefined;
+        // true while show() sets the entry, so the choice read is not opened on a half-set command
+        self._loading = false;
         // observable, so validation re-runs when the dialog opens on another entry with the same identifier
         self._original = ko.observable(undefined);
 
@@ -448,6 +498,64 @@ $(function () {
                 !self.roleError() && !self.valueError() && !self.condition.error() && !self.control.error()
         );
 
+        // --- the choice read: a choice command's control is read while the dialog is open, by its own ReadPlan ----------
+        // The plan is open for the control the command is on, while its role is choice and its read is not Printer values.
+        // Each reading call carries the value box as its one choice. The control is looked up from the id here, not
+        // through selectedDevice, which a device change notifies after this subscriber runs.
+        const plan = new window.SceModel.ReadPlan();
+        self.planShown = ko.observable(null);
+        let planControl = null;
+        const controlNow = () => _.find(owner.devices(), (d) => d.id === self.device());
+        // the one driver for this plan: the reading call carries the control and the value box as its one choice
+        const driver = new ReadDriver(plan, () => ({device: controlNow(), choices: [self.value().trim()]}), self.planShown);
+        const drive = driver.drive;
+        // source, live tick and readiness of a control's read, as ReadPlan takes them (an MQTT topic not typed is not ready)
+        const planArgs = (control) => {
+            const source = window.SceModel.source.sourceOf(control.read);
+            const live = !(control.read && control.read.live === false);
+            const ready = !(source === "mqtt" && !String(control.read.mqtt || "").trim());
+            return [source, live, ready];
+        };
+        // opens the plan on the control when the role is choice and the read is not Printer values; closes it otherwise
+        const syncPlan = () => {
+            const control = self.role() === "choice" ? controlNow() : undefined;
+            const wanted = control ? control.id : null;
+            if (planControl !== null && planControl !== wanted) {
+                planControl = null;
+                drive(plan.close());
+            }
+            if (wanted !== null && planControl === null) {
+                planControl = wanted;
+                drive(plan.open(...planArgs(control)));
+            }
+        };
+        self.device.subscribe(() => {
+            if (!self._loading) syncPlan();
+        });
+        self.role.subscribe(() => {
+            if (!self._loading) syncPlan();
+        });
+        self.value.subscribe(() => {
+            if (planControl !== null) drive(plan.change("patterns", ...planArgs(controlNow())));
+        });
+        self.choiceIsStatus = ko.pureComputed(() => {
+            const control = controlNow();
+            return !!control && window.SceModel.source.sourceOf(control.read) === "status";
+        });
+        self.choiceCanTest = ko.pureComputed(() => {
+            const control = controlNow();
+            return !!control && String(control.status || "").trim() !== "";
+        });
+        self.testChoice = () => drive(plan.test());
+        self.choiceReadsError = ko.pureComputed(() => !!(self.planShown() && self.planShown().error));
+        self.choiceReadsText = ko.pureComputed(() => {
+            const shown = self.planShown();
+            if (!shown) return gettext("Not read yet");
+            return shown.error ? String(shown.error) : String(shown.output || "");
+        });
+        self.choiceMatchText = ko.pureComputed(() =>
+            MATCH_WORDS[window.SceModel.matchLine.choiceLine(self.value(), self.planShown())]());
+
         // device, role, value and condition as the entry stores them
         const deviceFields = () => {
             const device = self.isSection() ? "" : self.device();
@@ -523,6 +631,7 @@ $(function () {
             self._deferred = $.Deferred();
 
             entry = entry || {};
+            self._loading = true;
             self._original(_.isEmpty(entry) ? undefined : entry);
             self.isSection(!!section);
             self.isCore(!!core);
@@ -554,6 +663,8 @@ $(function () {
             self.value(!section && entry.value ? String(entry.value) : "");
             self.condition.load(section ? null : entry.when);
             self.control.load(section || core ? null : entry.when_control);
+            self._loading = false;
+            syncPlan();
 
             owner.dialog.modal("show");
             window.setTimeout(() => {
@@ -582,12 +693,29 @@ $(function () {
         };
 
         self.onHidden = () => {
+            planControl = null;
+            drive(plan.close());
             if (self._deferred) {
                 self._deferred.reject();
                 self._deferred = undefined;
             }
         };
     }
+
+    // the words a switch's Matches line and a choice command's Choice line show, by the id SceModel.matchLine gives.
+    // An error id has no word here: the switch line shows the error itself, and the choice line shows nothing.
+    const MATCH_WORDS = {
+        notread: () => gettext("Not read yet"),
+        on: () => gettext("On"),
+        off: () => gettext("Off"),
+        neither: () => gettext("Neither: the menu shows Unknown"),
+        "exit-on": () => gettext("No patterns: the exit code decides, and it reads On"),
+        "exit-off": () => gettext("No patterns: the exit code decides, and it reads Off"),
+        error: () => "",
+        empty: () => gettext("Type the value this choice reads as"),
+        match: () => gettext("Matches this choice"),
+        nomatch: () => gettext("Does not match: the control reads something else now")
+    };
 
     function DeviceEditor(owner) {
         const self = this;
@@ -643,47 +771,10 @@ $(function () {
         // answer the plan shows is published in planShown, which the Reads now and Shows as blocks follow.
         const plan = new window.SceModel.ReadPlan();
         self.planShown = ko.observable(null);
-        let waitTimer = null;
-        let rereadTimer = null;
-        let tickTimer = null;
         const readyNow = () => !(self.source() === "mqtt" && !self.mqttStateTopic().trim());
-        const failureText = (xhr) => (xhr && xhr.statusText) || gettext("Could not read");
-        const askReading = (seq, output, exit) => {
-            const body = {device: self.toDevice()};
-            if (output !== undefined) {
-                body.output = output;
-                body.exit = exit;
-            }
-            OctoPrint.simpleApiCommand("systemcommandeditor", "reading", body)
-                .done((response) => answerPlan(seq, response))
-                .fail((xhr) => answerPlan(seq, {state: null, output: "", exit: null, error: failureText(xhr)}));
-        };
-        const carry = (effects) => {
-            (effects || []).forEach((effect) => {
-                if (effect.do === "run") askReading(effect.seq);
-                else if (effect.do === "evaluate") askReading(effect.seq, effect.output, effect.exit);
-                else if (effect.do === "wait") {
-                    window.clearTimeout(waitTimer);
-                    waitTimer = window.setTimeout(() => drive(plan.waited()), 300);
-                } else if (effect.do === "reread") {
-                    window.clearTimeout(rereadTimer);
-                    rereadTimer = window.setTimeout(() => drive(plan.reread()), 1000);
-                } else if (effect.do === "timer") {
-                    window.clearInterval(tickTimer);
-                    tickTimer = effect.on ? window.setInterval(() => drive(plan.tick()), VALUES_REFRESH_MS) : null;
-                }
-            });
-        };
-        // every call to the plan goes through here: its effects are carried out and the shown answer is published
-        const drive = (effects) => {
-            carry(effects);
-            self.planShown(plan.shown);
-        };
-        const answerPlan = (seq, response) => {
-            const taken = plan.answer(seq, response);
-            self.planShown(plan.shown);
-            carry(taken.effects);
-        };
+        // the one driver for this plan: the control's whole read body is the only thing this editor adds to it
+        const driver = new ReadDriver(plan, () => ({device: self.toDevice()}), self.planShown);
+        const drive = driver.drive;
         // a change of the control, but not while show() loads it: one open, one read
         const changed = (kind) => {
             drive(plan.change(kind, self.source(), self.liveTick(), readyNow()));
@@ -703,6 +794,12 @@ $(function () {
             const shown = self.planShown();
             return shown && shown.state ? String(shown.state) : gettext("nothing");
         });
+        // Matches: the On and Off patterns checked against the answer the plan shows. An error shows as the error itself.
+        self.matchId = ko.pureComputed(() =>
+            window.SceModel.matchLine.switchLine(self.onPattern(), self.offPattern(), self.planShown()));
+        self.matchesError = ko.pureComputed(() => self.matchId() === "error");
+        self.matchesText = ko.pureComputed(() =>
+            (self.matchesError() ? String(self.planShown().error) : MATCH_WORDS[self.matchId()]()));
         // the saved read names {actual} and {target} only when it is a printer temperature with no field
         self.showTemperatureNames = ko.pureComputed(() => {
             const read = self.readCall();

@@ -45,7 +45,15 @@
         <!-- ko if: device() -->
         <select class="input-block-level sce-role" data-bind="options: roleChoices, optionsValue: 'value', optionsText: 'label', value: role" aria-label="{{ _('Role')|edq }}"></select>
         <!-- ko if: role() === 'choice' -->
-        <input type="text" class="input-block-level" data-bind="textInput: value" placeholder="{{ _('e.g. 1080')|edq }}">
+        <input type="text" id="sce-editor-value" class="input-block-level" data-bind="textInput: value" placeholder="{{ _('e.g. 1080')|edq }}">
+        <div class="sce-choice-reads">
+            <div class="sce-format-shows" data-bind="css: {'sce-format-error': choiceReadsError}"><span class="sce-format-shows-label">{{ _('Reads now') }}</span> <span class="sce-shows-as-state sce-choice-reads-text" data-bind="text: choiceReadsText"></span></div>
+            <!-- ko if: choiceIsStatus -->
+            <div><button type="button" id="sce-editor-test" class="btn" data-bind="click: testChoice, enable: choiceCanTest">{{ _('Test') }}</button></div>
+            <span class="help-block">{{ _("The control's status command runs on the OctoPrint server when Test is clicked.") }}</span>
+            <!-- /ko -->
+            <div class="sce-format-shows"><span class="sce-format-shows-label">{{ _('Choice') }}</span> <span class="sce-shows-as-state sce-choice-match" data-bind="text: choiceMatchText"></span></div>
+        </div>
         <!-- /ko -->
         <!-- /ko -->
         <span class="help-block" data-bind="text: deviceError, visible: deviceError"></span>
@@ -668,6 +676,9 @@
                 <div class="controls">
                     <input type="text" id="sce-device-off" class="input-block-level sce-mono" data-bind="textInput: offPattern">
                     <span class="help-block">{{ _('Leave both empty to use the exit code: 0 means on.') }}</span>
+                    <!-- ko if: hasPlanRead -->
+                    <div class="sce-format-shows" data-bind="css: {'sce-format-error': matchesError}"><span class="sce-format-shows-label">{{ _('Matches') }}</span> <span class="sce-shows-as-state sce-matches-text" data-bind="text: matchesText"></span></div>
+                    <!-- /ko -->
                 </div>
             </div>
             <!-- /ko -->

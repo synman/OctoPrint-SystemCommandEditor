@@ -102,7 +102,13 @@ and never read the control.
 
 For a switch, the output is checked against an **On pattern** and an **Off pattern**, both regular expressions.
 The first pattern that matches decides the state. If neither pattern matches, the state is unknown. With no
-patterns, exit code 0 means on and any other exit code means off.
+patterns, exit code 0 means on and any other exit code means off. **Matches**, under the Off pattern box, shows
+what the reading makes of these patterns: On, Off, Unknown, or what the exit code decides. A shell status command
+is read only on Test, so Matches shows Not read yet until then.
+
+A command on a control with the choice role has a value box. **Reads now** shows what the control reads now, and
+the line under it says whether the value matches that reading. A shell status control is read only when
+you click **Test** in the command editor, as in the control editor.
 
 A readout or an action shows the first line of its output, and either can have a **Format**, which uses Python's
 format syntax with `{value}`, for example `{value:.1f}%`. The Format field links to the Python reference for the
