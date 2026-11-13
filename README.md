@@ -96,8 +96,8 @@ Tick **Include in live updates** to have the control refresh with the live updat
 runs only when you click **Test**, which runs the command on the OctoPrint server and shows its output. An MQTT
 topic is read when the editor opens, if it has a topic, and again when its State topic or JSON field box loses focus
 after you typed in it. A plugin read is read when the editor opens. While a control is ticked for live updates, an
-MQTT topic or a plugin read is read again every few seconds while the editor stays open; untick the control to stop
-that. When an MQTT read gives an empty answer, it is read once more about a second later. A Format change reuses the
+MQTT topic or a plugin read is read again every live updates interval (5 seconds by default) while the editor stays
+open; untick the control to stop that. When an MQTT read gives an empty answer, it is read once more about a second later. A Format change reuses the
 last output of a status command instead of running it again, and a Format, Type or pattern change made while a Test
 is still running keeps the Test's answer. The reading comes from the same code the System menu uses, so what Reads now shows is what the menu
 would show. Testing a reading needs the Settings permission as well as the System permission. **Shows as**, under
@@ -300,11 +300,6 @@ line to `octoprint.log` when it changes something:
 - **Presets** that are already in use are marked, so the picker can track them by id.
 - **Link controls** become standalone link commands at the end of the list.
 - **TP-Link and Tasmota plug reads** that were saved with live updates off get live updates again.
-- **Live updates are now on by default.** OctoPrint does not save a value equal to its default, so every install
-  that had them off gets them on at the upgrade. Each update runs every status command on the server. To turn them
-  off, untick the option and save.
-- **Live updates with TP-Link Smartplug need version 2.0.4 or later.** Earlier versions open a new connection for
-  every read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.
 - **On and Off switch commands** that had the old default icons get the toggle icons, and then the power icon:
   green for On, red for Off.
 - **MQTT publish commands** are saved as non-retained.
@@ -313,6 +308,13 @@ line to `octoprint.log` when it changes something:
   `{value}`, `{actual}` or `{target}` is rewritten to the matching name, such as `{progress:.0f}%` or
   `{temp_bed:.0f}/{temp_bed_target:.0f} °C`; a control with no Format gets its value's name, such as `{progress}`.
   A control whose Format names anything else is left as it is.
+
+**Live updates are now on by default.** This is a new default, not a step, and nothing is logged for it. OctoPrint
+does not save a value equal to its default, so every install that had live updates off gets them on at the upgrade.
+Each update runs every status command on the server. To turn them off, untick the option and save.
+
+**Live updates with TP-Link Smartplug need version 2.0.4 or later.** Earlier versions open a new connection for every
+read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.
 
 A Printer control saved with 2.1's joined line of temperatures keeps it. The Printer preset now shows the hotend
 and the bed by name, and the Printer value preset is a starting point for a readout of any other name.
