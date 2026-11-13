@@ -157,7 +157,8 @@ def test_settings_default_status_timeout_is_10_seconds():
 MISSING = object()
 
 
-@pytest.mark.parametrize("setting, seconds", [(4, 4), (0, 1), (-3, 1), ("15", 15), ("0", 1), ("x", 10), (True, 10), (MISSING, 10)])
+@pytest.mark.parametrize("setting, seconds", [(4, 4), (0, 1), (-3, 1), ("15", 15), ("0", 1), ("x", 10), (True, 10), (MISSING, 10),
+                                              (3600, 3600), (1e9, 3600), ("inf", 3600), ("nan", 10)])
 def test_status_timeout_passes_the_setting_to_status_and_reading(monkeypatch, setting, seconds):
     allow(monkeypatch)
     monkeypatch.setattr(Permissions.SETTINGS, "can", lambda: True)

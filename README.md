@@ -151,7 +151,7 @@ The presets offer one temperature readout per item: the tools, bed and chamber t
 every other item the printer reports at that moment.
 
 A status command that runs longer than the status timeout is stopped, and its control shows Unknown. The timeout is
-the `status_timeout` setting, in seconds, at least 1, and 10 by default.
+the `status_timeout` setting, in seconds, from 1 to 3600, and 10 by default.
 
 **Live updates** is on by default. When it is on, and the System menu is open, the menu checks the status of
 every control again on a timer. The interval is in seconds, at least 1, and 5 by default. The same interval also

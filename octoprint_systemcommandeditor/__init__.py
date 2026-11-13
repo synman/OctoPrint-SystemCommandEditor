@@ -7,6 +7,7 @@ __license__ = "GNU Affero General Public License http://www.gnu.org/licenses/agp
 import copy
 import io
 import json
+import math
 import os
 import socket
 import sys
@@ -261,15 +262,19 @@ class SystemCommandEditorPlugin(
         return {**device, "status": token}
 
     def _status_timeout(self):
-        # the seconds a status command or plugin read may run: at least 1, and 10 when the setting is not a number.
-        # The settings page saves a typed number as text ("15"), so text that reads as a number counts
+        # the seconds a status command or plugin read may run: 1 to 3600, and 10 when the setting is not a number.
+        # The settings page saves a typed number as text ("15"), so text that reads as a number counts. Python's
+        # subprocess raises OverflowError on a timeout of a billion seconds or more, so the top is capped
         value = self._settings.get(["status_timeout"])
         if isinstance(value, bool):
             return 10
         try:
-            return max(1, float(value))
+            seconds = float(value)
         except (TypeError, ValueError):
             return 10
+        if math.isnan(seconds):
+            return 10
+        return min(3600, max(1, seconds))
 
     def _check(self, devices, reads, ids, entries):
         # the runner _status and reading share: a token runs its read, any other status string runs as a command
