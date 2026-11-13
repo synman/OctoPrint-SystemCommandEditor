@@ -1536,6 +1536,353 @@ def empty_format_checks():
     cancel_editor()
 
 
+def kind_options():
+    return page.evaluate("() => Array.from(document.querySelectorAll('#sce-editor-kind option'))"
+                         ".map(o => [o.value, o.textContent.trim()])")
+
+
+def offers_applied(opener):
+    """Runs opener, which opens an editor, then waits for the offers answer that open asks for to reach the page.
+    The offers observable holds a new object for each answer, so a new identity means the answer is applied. Returns
+    False when no answer arrives: the check that reads the Kind list then fails on its own assertion."""
+    page.evaluate("() => { window.__offersPrev = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'))"
+                  ".offers(); }")
+    opener()
+    try:
+        page.wait_for_function("() => ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'))"
+                               ".offers() !== window.__offersPrev", timeout=8000)
+        return True
+    except Exception:
+        return False
+
+
+def add_command():
+    offers_applied(lambda: page.get_by_role("button", name="Add command").click())
+    wait_visible("#sce-editor")
+
+
+def show_entry(entry):
+    """Opens the command editor on an entry through show(), and keeps the entry Done resolves with in __kindDone."""
+    offers_applied(lambda: page.evaluate("""(e) => { const vm = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'));
+        window.__kindDone = undefined; vm.editor.show(e).done((v) => { window.__kindDone = v; }); }""", entry))
+    wait_visible("#sce-editor")
+
+
+def entry_named(name):
+    return page.evaluate("""(n) => { const vm = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'));
+        const e = vm.entries().find(x => x.name === n); return e ? ko.toJS(e) : null; }""", name)
+
+
+def kind_preview():
+    return page.locator("#sce-editor pre.sce-preview-command").inner_text().strip()
+
+
+def cancel_editor_dialog():
+    page.locator("#sce-editor .modal-footer .btn:has-text('Cancel')").click()
+    wait_hidden("#sce-editor")
+
+
+def wait_preview(part):
+    """Waits up to 5 s for the confirmation preview to show part. Returns at once either way: the caller asserts it."""
+    try:
+        page.wait_for_function("(s) => (document.querySelector('#sce-editor pre.sce-preview-command') || "
+                               "{textContent: ''}).textContent.includes(s)", arg=part, timeout=5000)
+    except Exception:
+        pass
+
+
+def done_disabled_wait():
+    """Waits up to 8 s for the editor's Done button to be disabled. Returns at once either way: the caller asserts it."""
+    try:
+        page.wait_for_function("() => document.querySelector('#sce-editor .modal-footer .btn-primary').disabled",
+                               timeout=8000)
+    except Exception:
+        pass
+
+
+def kind_checks():
+    """The Kind pick of a custom command: what it lists, what each kind saves, the preview and the blank-box errors. A
+    run another plugin owns is opened with show() and its save is read from the entry Done resolves with."""
+    open_settings()
+    results_before = len(results)
+
+    def step(name, fn):
+        try:
+            fn()
+        except Exception as err:
+            # Playwright's call log is kept: it names the locator a timeout waited for
+            detail = " ".join(line.strip() for line in str(err).splitlines() if line.strip())
+            check(name, False, "threw: " + detail[:400])
+            try:
+                page.evaluate("() => { $('#sce-editor, #sce-device-editor').modal('hide'); }")
+                page.wait_for_timeout(400)
+            except Exception:
+                pass
+
+    def lists_new():
+        OFFERS["mqtt"] = False
+        add_command()
+        without = kind_options()
+        cancel_editor_dialog()
+        OFFERS["mqtt"] = True
+        add_command()
+        with_mqtt = kind_options()
+        cancel_editor_dialog()
+        OFFERS["mqtt"] = False
+        check("a new command lists Shell command, Link and G-code, and MQTT publish only when offers answers mqtt true",
+              without == [["shell", "Shell command"], ["link", "Link"], ["gcode", "G-code"]] and
+              with_mqtt == [["shell", "Shell command"], ["link", "Link"], ["gcode", "G-code"], ["mqtt", "MQTT publish"]],
+              "without=%s with=%s" % (without, with_mqtt))
+
+    def saved_mqtt_offers_off():
+        OFFERS["mqtt"] = False
+        show_entry({"action": "kind_saved_mqtt", "name": "Kind saved MQTT",
+                    "run": {"plugin": "mqtt", "helper": "mqtt_publish", "args": {"topic": "home/s/set", "payload": "ON"}}})
+        kind = page.locator("#sce-editor-kind").input_value()
+        options = [value for value, _label in kind_options()]
+        cancel_editor_dialog()
+        check("a saved MQTT publish command opened with offers mqtt false still lists and selects MQTT publish",
+              kind == "mqtt" and "mqtt" in options, "kind=%r options=%s" % (kind, options))
+
+    def plugin_run_no_pick():
+        OFFERS["mqtt"] = True
+        show_entry({"action": "kind_plugin", "name": "Kind plugin",
+                    "run": {"plugin": "psucontrol", "api": "turn_psu_on"}})
+        no_pick = page.locator("#sce-editor-kind").count() == 0
+        run_line = page.locator("#sce-editor .sce-run-line").inner_text().strip()
+        no_error = "A command is required." not in page.locator("#sce-editor").inner_text()
+        done_on = not page.locator("#sce-editor .modal-footer .btn-primary").is_disabled()
+        if done_on:
+            modal_done("#sce-editor")
+        else:
+            cancel_editor_dialog()
+        saved = page.evaluate("() => window.__kindDone")
+        check("a plugin helper run other than MQTT publish shows no Kind pick and saves its run unchanged",
+              no_pick and run_line == "psucontrol: turn_psu_on" and no_error and done_on and saved is not None and
+              saved.get("run") == {"plugin": "psucontrol", "api": "turn_psu_on"} and
+              "command" not in saved and "url" not in saved,
+              "no_pick=%s line=%r no_error=%s done_on=%s saved=%s" % (
+                  no_pick, run_line, no_error, done_on, json.dumps(saved)))
+        OFFERS["mqtt"] = False
+
+    def gcode_new():
+        OFFERS["mqtt"] = False
+        add_command()
+        page.fill("#sce-editor-name", "Kind gcode")
+        page.select_option("#sce-editor-kind", value="gcode")
+        page.fill("#sce-editor-gcode", "G28\n\n  M117 hi  \n")
+        modal_done("#sce-editor")
+        saved = entry_named("Kind gcode")
+        check("picking G-code on a new command saves exactly run gcode with the non-blank lines, and no command or url",
+              saved is not None and saved.get("run") == {"gcode": ["G28", "M117 hi"]} and
+              "command" not in saved and "url" not in saved, json.dumps(saved))
+
+    def mqtt_new():
+        OFFERS["mqtt"] = True
+        add_command()
+        page.fill("#sce-editor-name", "Kind mqtt")
+        page.select_option("#sce-editor-kind", value="mqtt")
+        page.fill("#sce-editor-mqtt-topic", "  home/kind/set  ")
+        page.fill("#sce-editor-mqtt-payload", "ON")
+        modal_done("#sce-editor")
+        saved = entry_named("Kind mqtt")
+        expected = {"plugin": "mqtt", "helper": "mqtt_publish",
+                    "args": {"topic": "home/kind/set", "payload": "ON", "retained": False}}
+        check("picking MQTT publish saves the MQTT run with the topic trimmed, retained false, and no command or url",
+              saved is not None and saved.get("run") == expected and "command" not in saved and "url" not in saved,
+              json.dumps(saved))
+        OFFERS["mqtt"] = False
+
+    def shell_to_link_and_gcode_to_shell():
+        OFFERS["mqtt"] = False
+        add_command()
+        page.fill("#sce-editor-name", "Kind shell")
+        page.fill("#sce-editor-command", "echo one")
+        modal_done("#sce-editor")
+        edit_command("Kind shell")
+        page.select_option("#sce-editor-kind", value="link")
+        page.fill("#sce-editor-url", "http://printer.local/k")
+        modal_done("#sce-editor")
+        saved = entry_named("Kind shell")
+        check("a saved shell command changed to Link saves url and no command",
+              saved is not None and saved.get("url") == "http://printer.local/k" and
+              "command" not in saved and "run" not in saved, json.dumps(saved))
+        edit_command("Kind gcode")
+        page.select_option("#sce-editor-kind", value="shell")
+        page.fill("#sce-editor-command", "echo two")
+        modal_done("#sce-editor")
+        saved = entry_named("Kind gcode")
+        check("a saved G-code command changed to Shell command saves command and no run",
+              saved is not None and saved.get("command") == "echo two" and "run" not in saved and
+              "url" not in saved, json.dumps(saved))
+
+    def kept_run_key():
+        OFFERS["mqtt"] = True
+        show_entry({"action": "kind_keep", "name": "Kind keep", "run": {"gcode": ["G28"], "timeout": 5}})
+        page.fill("#sce-editor-gcode", "G4 P2")
+        modal_done("#sce-editor")
+        gcode_saved = page.evaluate("() => window.__kindDone")
+        show_entry({"action": "kind_keep", "name": "Kind keep", "run": {"gcode": ["G28"], "timeout": 5}})
+        page.select_option("#sce-editor-kind", value="mqtt")
+        page.fill("#sce-editor-mqtt-topic", "t/keep")
+        page.fill("#sce-editor-mqtt-payload", "p")
+        modal_done("#sce-editor")
+        mqtt_saved = page.evaluate("() => window.__kindDone")
+        OFFERS["mqtt"] = False
+        check("a saved G-code run's other key survives a G-code save and is dropped by a change to MQTT publish",
+              gcode_saved is not None and gcode_saved.get("run") == {"gcode": ["G4 P2"], "timeout": 5} and
+              mqtt_saved is not None and mqtt_saved.get("run") == {
+                  "plugin": "mqtt", "helper": "mqtt_publish", "args": {"topic": "t/keep", "payload": "p", "retained": False}},
+              "gcode=%s mqtt=%s" % (json.dumps(gcode_saved), json.dumps(mqtt_saved)))
+
+    def blank_blocked():
+        OFFERS["mqtt"] = True
+        add_command()
+        page.fill("#sce-editor-name", "Kind blank")
+        page.select_option("#sce-editor-kind", value="gcode")
+        page.fill("#sce-editor-gcode", "  \n ")
+        done_disabled_wait()
+        gcode_error = "Enter at least one G-code line." in page.locator("#sce-editor").inner_text()
+        gcode_disabled = page.locator("#sce-editor .modal-footer .btn-primary").is_disabled()
+        page.select_option("#sce-editor-kind", value="mqtt")
+        page.fill("#sce-editor-mqtt-topic", "   ")
+        done_disabled_wait()
+        topic_error = "Enter a topic." in page.locator("#sce-editor").inner_text()
+        topic_disabled = page.locator("#sce-editor .modal-footer .btn-primary").is_disabled()
+        cancel_editor_dialog()
+        OFFERS["mqtt"] = False
+        check("G-code with only blank lines, and MQTT publish with an empty topic, cannot be saved",
+              gcode_error and gcode_disabled and topic_error and topic_disabled,
+              "gcode=%s/%s topic=%s/%s" % (gcode_error, gcode_disabled, topic_error, topic_disabled))
+
+    def preview_follows_kind():
+        OFFERS["mqtt"] = True
+        add_command()
+        page.fill("#sce-editor-name", "Kind preview")
+        page.check("#sce-editor label:has-text('Ask for confirmation before running') input")
+        page.fill("#sce-editor-command", "echo p")
+        shell_text = kind_preview()
+        page.select_option("#sce-editor-kind", value="gcode")
+        page.fill("#sce-editor-gcode", "G28")
+        wait_preview("G28")
+        gcode_text = kind_preview()
+        page.select_option("#sce-editor-kind", value="mqtt")
+        page.fill("#sce-editor-mqtt-topic", "home/p/set")
+        wait_preview("home/p/set")
+        mqtt_text = kind_preview()
+        cancel_editor_dialog()
+        OFFERS["mqtt"] = False
+        check("the confirmation preview follows the kind picked, before saving",
+              shell_text == "echo p" and gcode_text == "G-code: G28" and "home/p/set" in mqtt_text,
+              "shell=%r gcode=%r mqtt=%r" % (shell_text, gcode_text, mqtt_text))
+
+    def boxes_kept():
+        OFFERS["mqtt"] = False
+        add_command()
+        page.fill("#sce-editor-command", "echo keep")
+        page.select_option("#sce-editor-kind", value="gcode")
+        page.fill("#sce-editor-gcode", "G28")
+        page.select_option("#sce-editor-kind", value="shell")
+        command_kept = page.locator("#sce-editor-command").input_value()
+        page.select_option("#sce-editor-kind", value="gcode")
+        gcode_kept = page.locator("#sce-editor-gcode").input_value()
+        cancel_editor_dialog()
+        check("a change of Kind keeps what was typed in the other kinds' boxes while the dialog is open",
+              command_kept == "echo keep" and gcode_kept == "G28", "command=%r gcode=%r" % (command_kept, gcode_kept))
+
+    def link_back_to_shell():
+        OFFERS["mqtt"] = False
+        edit_command("Kind shell")
+        page.select_option("#sce-editor-kind", value="shell")
+        page.fill("#sce-editor-command", "echo back")
+        modal_done("#sce-editor")
+        saved = entry_named("Kind shell")
+        edit_command("Kind shell")
+        reopened = page.locator("#sce-editor-kind").input_value()
+        cancel_editor_dialog()
+        check("a saved Link changed to Shell command saves no url, and reopens as Shell command",
+              saved is not None and saved.get("command") == "echo back" and "url" not in saved and
+              reopened == "shell", "saved=%s reopened=%r" % (json.dumps(saved), reopened))
+
+    def device_offers():
+        def open_add_control():
+            page.get_by_role("button", name="Add control").click()
+            wait_visible("#sce-device-editor")
+
+        def close_device():
+            page.evaluate("() => { $('#sce-device-editor').modal('hide'); }")
+            wait_hidden("#sce-device-editor")
+
+        OFFERS["mqtt"] = False
+        offers_applied(open_add_control)
+        without = source_options()
+        close_device()
+        OFFERS["mqtt"] = True
+        offers_applied(open_add_control)
+        with_mqtt = source_options()
+        close_device()
+        OFFERS["mqtt"] = False
+        check("a control's Source pick lists MQTT topic only when the offers answer says so, on each open",
+              "MQTT topic" in with_mqtt and "MQTT topic" not in without, "without=%s with=%s" % (without, with_mqtt))
+
+    def command_box_absent():
+        OFFERS["mqtt"] = True
+        add_command()
+        page.select_option("#sce-editor-kind", value="gcode")
+        gcode_no_box = page.locator("#sce-editor #sce-editor-command").count() == 0
+        page.select_option("#sce-editor-kind", value="mqtt")
+        mqtt_no_box = page.locator("#sce-editor #sce-editor-command").count() == 0
+        page.select_option("#sce-editor-kind", value="shell")
+        shell_box = page.locator("#sce-editor #sce-editor-command").count() == 1
+        cancel_editor_dialog()
+        OFFERS["mqtt"] = False
+        check("the Command box is absent for the G-code and MQTT publish kinds, and shown for Shell command",
+              gcode_no_box and mqtt_no_box and shell_box,
+              "gcode=%s mqtt=%s shell=%s" % (gcode_no_box, mqtt_no_box, shell_box))
+
+    def link_preview():
+        OFFERS["mqtt"] = False
+        add_command()
+        page.fill("#sce-editor-name", "Kind link preview")
+        page.check("#sce-editor label:has-text('Ask for confirmation before running') input")
+        page.select_option("#sce-editor-kind", value="link")
+        page.fill("#sce-editor-url", "http://printer.local/lp")
+        text = kind_preview()
+        done_on = not page.locator("#sce-editor .modal-footer .btn-primary").is_disabled()
+        cancel_editor_dialog()
+        check("a Link command's confirmation preview shows Link: <url> before saving, and Done is enabled",
+              text == "Link: http://printer.local/lp" and done_on, "preview=%r done_on=%s" % (text, done_on))
+
+    def plugin_run_preview():
+        show_entry({"action": "kind_plugin_preview", "name": "Kind plugin preview",
+                    "run": {"plugin": "psucontrol", "api": "turn_psu_on"}})
+        page.check("#sce-editor label:has-text('Ask for confirmation before running') input")
+        text = kind_preview()
+        cancel_editor_dialog()
+        check("a plugin run's confirmation preview shows its plugin call",
+              text == "psucontrol: turn_psu_on", "preview=%r" % text)
+
+    for name, fn in (
+            ("a new command lists Shell command, Link and G-code, and MQTT publish only when offers answers mqtt true", lists_new),
+            ("a saved MQTT publish command opened with offers mqtt false still lists and selects MQTT publish", saved_mqtt_offers_off),
+            ("a plugin helper run other than MQTT publish shows no Kind pick and saves its run unchanged", plugin_run_no_pick),
+            ("picking G-code on a new command saves exactly run gcode with the non-blank lines, and no command or url", gcode_new),
+            ("picking MQTT publish saves the MQTT run with the topic trimmed, retained false, and no command or url", mqtt_new),
+            ("a saved shell command changed to Link saves url and no command", shell_to_link_and_gcode_to_shell),
+            ("a saved Link changed to Shell command saves no url, and reopens as Shell command", link_back_to_shell),
+            ("the Command box is absent for the G-code and MQTT publish kinds, and shown for Shell command",
+             command_box_absent),
+            ("a Link command's confirmation preview shows Link: <url> before saving", link_preview),
+            ("a plugin run's confirmation preview shows its plugin call", plugin_run_preview),
+            ("a control's Source pick lists MQTT topic only when the offers answer says so, on each open", device_offers),
+            ("a saved G-code run's other key survives a G-code save and is dropped by a change to MQTT publish", kept_run_key),
+            ("G-code with only blank lines, and MQTT publish with an empty topic, cannot be saved", blank_blocked),
+            ("the confirmation preview follows the kind picked, before saving", preview_follows_kind),
+            ("a change of Kind keeps what was typed in the other kinds' boxes while the dialog is open", boxes_kept)):
+        step(name, fn)
+    print("kind checks ran: %d" % (len(results) - results_before), flush=True)
+
+
 def run_probe():
     global page
     started = time.time()
@@ -2545,7 +2892,7 @@ def run_probe():
         source_checks()
         open_checks()
         empty_format_checks()
-        for group in (values_checks, reading_checks, reading_more_checks, match_checks):
+        for group in (values_checks, reading_checks, reading_more_checks, match_checks, kind_checks):
             try:
                 group()
             except Exception as err:
@@ -3481,18 +3828,26 @@ def match_checks():
         page.wait_for_timeout(300)
         page.fill("#sce-editor-value", "")
         page.wait_for_timeout(500)
+        # each key's time in the page, so the gaps are the real ones, not the 80 ms asked for
+        page.evaluate("""() => { window.__keyTimes = []; document.getElementById('sce-editor-value')
+            .addEventListener('keydown', () => window.__keyTimes.push(Date.now())); }""")
         mark = len(reading_calls)
         for i, ch in enumerate("abcdefgh"):
             page.type("#sce-editor-value", ch, delay=0)
             if i < 7:
                 page.wait_for_timeout(80)
-        t_last = time.time()
         page.wait_for_timeout(500)
+        keys = page.evaluate("() => window.__keyTimes")
+        last_key = keys[-1] / 1000.0
+        # a read is owed for each gap of 300 ms or more that falls before the last key
+        owed = sum(1 for a, b in zip(keys[:-1], keys[1:]) if (b - a) >= 300)
         calls = reading_calls[mark:]
-        early = sum(1 for t in reading_times[mark:] if t < t_last)
+        times = reading_times[mark:]
+        early = sum(1 for t in times if t < last_key)
+        after = sum(1 for t in times if t >= last_key)
         check("typing a choice value key by key, 80 ms apart, makes one read, after the last key",
-              len(calls) == 1 and early == 0 and calls[0].get("choices") == ["abcdefgh"],
-              "calls=%d before the last key=%d" % (len(calls), early))
+              len(keys) == 8 and early == owed and after == 1 and calls[-1].get("choices") == ["abcdefgh"],
+              "keys=%d before the last key=%d owed=%d after=%d" % (len(keys), early, owed, after))
         close_choice()
     step("typing a choice value key by key, 80 ms apart, makes one read, after the last key", typing_key_by_key)
 

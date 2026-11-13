@@ -416,10 +416,7 @@
             <div class="control-group">
                 <label class="control-label" for="sce-editor-kind">{{ _('Kind') }}</label>
                 <div class="controls">
-                    <select id="sce-editor-kind" class="input-block-level" data-bind="value: kind">
-                        <option value="shell">{{ _('Shell command') }}</option>
-                        <option value="link">{{ _('Link') }}</option>
-                    </select>
+                    <select id="sce-editor-kind" class="input-block-level" data-bind="options: kindChoices, optionsValue: 'value', optionsText: 'label', value: kind"></select>
                 </div>
             </div>
             <!-- /ko -->
@@ -433,7 +430,7 @@
                 </div>
             </div>
             <!-- /ko -->
-            <!-- ko if: !isLinkKind() && !runCall() -->
+            <!-- ko if: isShellKind -->
             <div class="control-group" data-bind="css: { error: commandError() }">
                 <label class="control-label" for="sce-editor-command">{{ _('Command') }}</label>
                 <div class="controls">

@@ -773,9 +773,48 @@
         }
     };
 
+    // The kind of a custom command, the kinds its Kind pick lists, and the one field each kind saves. Pure: no DOM, no ko.
+    const commandKind = {
+        of(entry) {
+            if (typeof entry.url === "string" && entry.url.trim() !== "") return "link";
+            const run = entry.run;
+            if (run && Array.isArray(run.gcode)) return "gcode";
+            if (run && run.plugin === "mqtt" && run.helper === "mqtt_publish") return "mqtt";
+            if (run) return "other";
+            return "shell";
+        },
+        choices(current, offers) {
+            if (current === "other") return [];
+            const list = ["shell", "link", "gcode"];
+            if ((offers && offers.mqtt === true) || current === "mqtt") list.push("mqtt");
+            return list;
+        },
+        // parts is the typed boxes: command, url, gcode (the box text, one line per G-code line), topic, payload.
+        // saved is the entry's run as saved, or undefined. A run's other keys are kept only when it is the same kind.
+        fields(kind, parts, saved) {
+            const savedKind = commandKind.of({run: saved});
+            if (kind === "shell") return {command: parts.command.trim()};
+            if (kind === "link") return {url: parts.url.trim()};
+            if (kind === "gcode") {
+                const run = savedKind === "gcode" ? Object.assign({}, saved) : {};
+                run.gcode = parts.gcode.split("\n").map((line) => line.trim()).filter((line) => line);
+                return {run: run};
+            }
+            if (kind === "mqtt") {
+                const sameKind = savedKind === "mqtt";
+                const run = Object.assign({}, sameKind ? saved : {}, {plugin: "mqtt", helper: "mqtt_publish"});
+                run.args = Object.assign({}, sameKind ? saved.args : {},
+                    {topic: parts.topic.trim(), payload: parts.payload, retained: false});
+                return {run: run};
+            }
+            return {run: saved};
+        }
+    };
+
     const SceModel = {
         ReadPlan: ReadPlan,
         matchLine: matchLine,
+        commandKind: commandKind,
         source: sourcePick,
         PRESET_KINDS: PRESET_KINDS,
         presetKind: presetKind,

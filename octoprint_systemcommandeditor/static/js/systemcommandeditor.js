@@ -356,11 +356,14 @@ $(function () {
         self.name = ko.observable("");
         self.action = ko.observable("");
         self.command = ko.observable("");
-        // a custom command is a shell command or a link to a page; the kind decides which one the entry stores
+        // a custom command is a shell command, a link, G-code, an MQTT publish, or another plugin's run that stays as saved
         self.kind = ko.observable("shell");
+        self.isShellKind = ko.pureComputed(() => self.kind() === "shell");
         self.isLinkKind = ko.pureComputed(() => self.kind() === "link");
         self.url = ko.observable("");
-        self.canChooseKind = ko.pureComputed(() => !self.isSection() && !self.isCore() && !self.runCall());
+        self.canChooseKind = ko.pureComputed(() => !self.isSection() && !self.isCore() && self.kind() !== "other");
+        self.kindChoices = ko.pureComputed(() =>
+            window.SceModel.commandKind.choices(self.kind(), owner.offers()).map((id) => ({value: id, label: KIND_LABELS[id]()})));
         self.icon = ko.observable("");
         self.iconColor = ko.observable("");
         self.iconColorPick = colorPick(self.iconColor);
@@ -374,31 +377,24 @@ $(function () {
         // a plugin command's run call, kept as saved; such a command has no shell command
         self.runCall = ko.observable(undefined);
         self.runText = ko.pureComputed(() => window.SceModel.describeRun(self.runCall()));
-        // a G-code run is editable: one line per G-code line; any other run kind stays read-only
-        self.isGcode = ko.pureComputed(() => {
-            const run = self.runCall();
-            return !!run && Array.isArray(run.gcode);
-        });
-        // an MQTT publish run is editable: its topic and payload; any other run kind stays read-only
-        self.isMqttPublish = ko.pureComputed(() => {
-            const run = self.runCall();
-            return !!run && run.plugin === "mqtt" && run.helper === "mqtt_publish";
-        });
-        self.isRunOnly = ko.pureComputed(() => !!self.runCall() && !self.isGcode() && !self.isMqttPublish());
-        // the confirmation preview shows what the menu will show: a run's text, a G-code run from the box as typed now
-        self.previewText = ko.pureComputed(() => {
-            if (self.isLinkKind()) return window.SceModel.linkText({url: self.url().trim()});
-            if (self.isGcode()) return textOf("", _.extend({}, self.runCall(), {gcode: gcodeLines()}));
-            if (self.isMqttPublish()) return textOf("", mqttRun());
-            return textOf(self.runCall() ? "" : self.command(), self.runCall());
-        });
+        // G-code and MQTT publish are editable kinds; another plugin's run stays read-only, as saved
+        self.isGcode = ko.pureComputed(() => self.kind() === "gcode");
+        self.isMqttPublish = ko.pureComputed(() => self.kind() === "mqtt");
+        self.isRunOnly = ko.pureComputed(() => self.kind() === "other");
         self.gcodeText = ko.observable("");
         const gcodeLines = () => self.gcodeText().split("\n").map((line) => line.trim()).filter((line) => line);
         self.mqttTopic = ko.observable("");
         self.mqttPayload = ko.observable("");
-        // the MQTT run as the box shows it now: the saved keys kept, the topic trimmed, the payload as typed
-        const mqttRun = () => _.extend({}, self.runCall(), {
-            args: _.extend({}, self.runCall().args, {topic: self.mqttTopic().trim(), payload: self.mqttPayload(), retained: false})
+        // the typed boxes, kept whatever the Kind is; only the save picks one of them
+        const kindParts = () => ({
+            command: self.command(), url: self.url(), gcode: self.gcodeText(), topic: self.mqttTopic(), payload: self.mqttPayload()
+        });
+        const kindField = () => window.SceModel.commandKind.fields(self.kind(), kindParts(), self.runCall());
+        // the confirmation preview shows what the menu will show for the kind picked, before saving
+        self.previewText = ko.pureComputed(() => {
+            if (self.isLinkKind()) return window.SceModel.linkText({url: self.url().trim()});
+            if (self.isGcode() || self.isMqttPublish() || self.isRunOnly()) return textOf("", kindField().run);
+            return textOf(self.command(), undefined);
         });
 
         self.device = ko.observable("");
@@ -433,7 +429,7 @@ $(function () {
             if (self.isLinkKind()) return "";
             if (self.isGcode()) return gcodeLines().length ? "" : gettext("Enter at least one G-code line.");
             if (self.isMqttPublish()) return self.mqttTopic().trim() ? "" : gettext("Enter a topic.");
-            if (self.runCall()) return "";
+            if (self.isRunOnly()) return "";
             return self.command().trim() ? "" : gettext("A command is required.");
         });
         self.urlError = ko.pureComputed(() => {
@@ -592,25 +588,11 @@ $(function () {
                 fresh_credentials: self.freshCredentials(),
                 ignore: self.ignore()
             }, deviceFields());
-            if (self.isLinkKind()) {
-                // a link stores its url and no command or run
-                entry.url = self.url().trim();
-                delete entry.command;
-                delete entry.run;
-                return clean(entry);
-            }
+            // the entry stores exactly the one field its kind saves, so nothing from another kind survives
+            delete entry.command;
             delete entry.url;
-            if (self.isGcode()) {
-                // the other keys of the run are kept; the lines are trimmed and blank ones dropped
-                entry.run = _.extend({}, self.runCall(), {gcode: gcodeLines()});
-            } else if (self.isMqttPublish()) {
-                entry.run = mqttRun();
-            } else if (self.runCall()) {
-                entry.run = self.runCall();
-            } else {
-                entry.command = self.command().trim();
-            }
-            return clean(entry);
+            delete entry.run;
+            return clean(_.extend(entry, kindField()));
         };
 
         // Only a saved, unchanged command can be run: the server runs what is saved, not what is in this dialog
@@ -642,7 +624,7 @@ $(function () {
             self.name(entry.name || "");
             self.action(entry.action && entry.action !== DIVIDER ? entry.action : "");
             self.command(entry.command || "");
-            self.kind(entry.url ? "link" : "shell");
+            self.kind(window.SceModel.commandKind.of(entry));
             self.url(entry.url || "");
             self.runCall(entry.run);
             self.gcodeText(entry.run && Array.isArray(entry.run.gcode) ? entry.run.gcode.join("\n") : "");
@@ -667,6 +649,7 @@ $(function () {
             self._loading = false;
             syncPlan();
 
+            owner.refreshOffers();
             owner.dialog.modal("show");
             window.setTimeout(() => {
                 owner.dialog.find("input:visible:first").focus();
@@ -702,6 +685,14 @@ $(function () {
             }
         };
     }
+
+    // the Kind pick's labels, by the kind ids SceModel.commandKind uses
+    const KIND_LABELS = {
+        shell: () => gettext("Shell command"),
+        link: () => gettext("Link"),
+        gcode: () => gettext("G-code"),
+        mqtt: () => gettext("MQTT publish")
+    };
 
     // the words a switch's Matches line and a choice command's Choice line show, by the id SceModel.matchLine gives.
     // An error id has no word here: the switch line shows the error itself, and the choice line shows nothing.
@@ -964,11 +955,6 @@ $(function () {
             self.syncValues();
             changed("type");
         });
-        // the offers answer (is the MQTT plugin there) is asked each time the editor opens; a failed call keeps the old one
-        self.refreshOffers = () => {
-            OctoPrint.simpleApiCommand("systemcommandeditor", "offers", {})
-                .done((response) => owner.offers({mqtt: !!(response && response.mqtt)}));
-        };
         // a name goes in at the caret of the Format box, or at its end; the box keeps the focus
         self.insertValue = (row) => {
             const box = document.getElementById("sce-device-format");
@@ -1019,7 +1005,7 @@ $(function () {
             self.startValues();
             drive(plan.open(self.source(), self.liveTick(), readyNow()));
 
-            self.refreshOffers();
+            owner.refreshOffers();
             owner.deviceDialog.modal("show");
             window.setTimeout(() => {
                 owner.deviceDialog.find("input:visible:first").focus();
@@ -1419,6 +1405,11 @@ $(function () {
 
         self.editor = new SystemCommandEditorEditor(self);
         self.offers = ko.observable({mqtt: false});
+        // the offers answer (is the MQTT plugin there) is asked each time an editor opens; a failed call keeps the old one
+        self.refreshOffers = () => {
+            OctoPrint.simpleApiCommand("systemcommandeditor", "offers", {})
+                .done((response) => self.offers({mqtt: !!(response && response.mqtt)}));
+        };
         self.deviceEditor = new DeviceEditor(self);
         self.presets = new PresetPicker(self);
 

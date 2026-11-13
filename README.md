@@ -52,15 +52,19 @@ A control is one row in the System menu. It gathers commands, or shows a status.
 
 ## Command kinds
 
-The editor's **Kind** choice has two values: a shell command, or a link. A link opens a page in a new tab.
+The editor's **Kind** choice offers four kinds:
 
-Commands made by presets can run more kinds, which the editor keeps as they were saved:
+- **Shell command**: runs in a shell as the user OctoPrint runs as.
+- **Link**: opens a page in a new tab. Nothing is sent to OctoPrint.
+- **G-code**: one G-code line per line, sent to the printer in order.
+- **MQTT publish**: publishes its payload to its topic. It is offered only when the MQTT plugin is installed. A
+  saved MQTT publish stays editable without the plugin.
 
-- a plugin's helper, API call or method
-- G-code lines (these can be edited in the editor)
-- an OctoPrint built-in: a printer call (connect, pause, cool down, emergency stop and similar), G-code, or a
-  custom event
-- an MQTT publish (its topic and payload can be edited in the editor)
+Changing the Kind keeps what you typed in the other kinds' boxes until you save, and only the kind you pick is saved.
+
+A G-code run is always the G-code kind, whoever made it, so its lines can be edited. A command another plugin
+provides, such as a plugin's helper, API call or method, or an OctoPrint built-in (a printer call or a custom event),
+keeps the kind it was saved with and shows no Kind choice.
 
 ## Status
 
