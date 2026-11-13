@@ -165,8 +165,9 @@ class SystemCommandEditorPlugin(
             },
             "devices": [],
             "success_toast": False,
-            "live_updates": False,
+            "live_updates": True,
             "live_interval": 5,
+            "status_timeout": 10,
             "busy_icon": "fa-solid fa-spinner",
             "presets_loaded": False,
         }
@@ -259,6 +260,17 @@ class SystemCommandEditorPlugin(
         reads[token] = spec
         return {**device, "status": token}
 
+    def _status_timeout(self):
+        # the seconds a status command or plugin read may run: at least 1, and 10 when the setting is not a number.
+        # The settings page saves a typed number as text ("15"), so text that reads as a number counts
+        value = self._settings.get(["status_timeout"])
+        if isinstance(value, bool):
+            return 10
+        try:
+            return max(1, float(value))
+        except (TypeError, ValueError):
+            return 10
+
     def _check(self, devices, reads, ids, entries):
         # the runner _status and reading share: a token runs its read, any other status string runs as a command
         # made here, on the request's thread: check_devices runs the reads on worker threads that have no request. One
@@ -274,7 +286,7 @@ class SystemCommandEditorPlugin(
                 return read_outcome(spec, self._plugin_manager, timeout, calls[command], self._mqtt)
             return run_status(command, timeout)
 
-        return check_devices(devices, entries, ids, runner=runner)
+        return check_devices(devices, entries, ids, runner=runner, timeout=self._status_timeout())
 
     def _run(self, action):
         entry = next(

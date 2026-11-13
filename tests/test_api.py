@@ -144,10 +144,39 @@ def test_settings_defaults_include_devices():
     assert SystemCommandEditorPlugin().get_settings_defaults()["devices"] == []
 
 
-def test_settings_default_live_updates_off_every_5_seconds():
+def test_settings_default_live_updates_on_every_5_seconds():
     defaults = SystemCommandEditorPlugin().get_settings_defaults()
-    assert defaults["live_updates"] is False
+    assert defaults["live_updates"] is True
     assert defaults["live_interval"] == 5
+
+
+def test_settings_default_status_timeout_is_10_seconds():
+    assert SystemCommandEditorPlugin().get_settings_defaults()["status_timeout"] == 10
+
+
+MISSING = object()
+
+
+@pytest.mark.parametrize("setting, seconds", [(4, 4), (0, 1), (-3, 1), ("15", 15), ("0", 1), ("x", 10), (True, 10), (MISSING, 10)])
+def test_status_timeout_passes_the_setting_to_status_and_reading(monkeypatch, setting, seconds):
+    allow(monkeypatch)
+    monkeypatch.setattr(Permissions.SETTINGS, "can", lambda: True)
+    seen = []
+
+    def fake_check(devices, entries, ids, runner=None, timeout=10):
+        seen.append(timeout)
+        return {i: {"state": None, "output": "", "exit": None, "error": None} for i in ids}
+
+    monkeypatch.setattr(plugin_module, "check_devices", fake_check)
+    device = {"id": "d", "type": "switch", "status": "echo on", "on_pattern": "^on$", "off_pattern": "^off$"}
+    plugin = make_plugin(devices=[device])
+    store = plugin._settings.config["plugins"]["systemcommandeditor"]
+    if setting is not MISSING:
+        store["status_timeout"] = setting
+    with request_context():
+        plugin.on_api_command("status", {"ids": ["d"]})
+        plugin.on_api_command("reading", {"device": device, "choices": []})
+    assert seen == [seconds, seconds]
 
 
 def test_settings_default_success_toast_off():

@@ -150,11 +150,17 @@ heater the printer profile has, so a heater the printer reports nothing for show
 The presets offer one temperature readout per item: the tools, bed and chamber the printer profile has, then
 every other item the printer reports at that moment.
 
-A status command that runs longer than 10 seconds is stopped, and its control shows Unknown.
+A status command that runs longer than the status timeout is stopped, and its control shows Unknown. The timeout is
+the `status_timeout` setting, in seconds, at least 1, and 10 by default.
 
-**Live updates** is off by default. When it is on, and the System menu is open, the menu checks the status of
-every control again on a timer. The interval is in seconds, at least 1, and 5 by default. A read saved with
-`live: false` is skipped during live updates. Each update runs every status command on the OctoPrint server.
+**Live updates** is on by default. When it is on, and the System menu is open, the menu checks the status of
+every control again on a timer. The interval is in seconds, at least 1, and 5 by default. The same interval also
+runs the editor's refresh of printer values and plugin reads. A read saved with `live: false` is skipped during
+live updates. Each update runs every status command on the OctoPrint server.
+
+These numbers stay fixed: the editor waits 300 ms after you type before it reads a control again, Reads now keeps
+only the first 200 characters of a status output, a plugin command may run for 10 seconds, and preset detection
+stops after 10 seconds.
 
 ## Add from presets
 
@@ -294,6 +300,11 @@ line to `octoprint.log` when it changes something:
 - **Presets** that are already in use are marked, so the picker can track them by id.
 - **Link controls** become standalone link commands at the end of the list.
 - **TP-Link and Tasmota plug reads** that were saved with live updates off get live updates again.
+- **Live updates are now on by default.** OctoPrint does not save a value equal to its default, so every install
+  that had them off gets them on at the upgrade. Each update runs every status command on the server. To turn them
+  off, untick the option and save.
+- **Live updates with TP-Link Smartplug need version 2.0.4 or later.** Earlier versions open a new connection for
+  every read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.
 - **On and Off switch commands** that had the old default icons get the toggle icons, and then the power icon:
   green for On, red for Off.
 - **MQTT publish commands** are saved as non-retained.

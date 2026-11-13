@@ -196,8 +196,6 @@ $(function () {
     // OctoPrint centres a dialog by its height when it opens. A dialog whose list arrives after that was centred as
     // a short box and then grew off the bottom of the window. This centres it again, and lets its body scroll inside
     // whatever height the header and footer leave in the window.
-    // how often an open control editor reads the printer's values again
-    const VALUES_REFRESH_MS = 3000;
     const fitDialog = (dialog) => window.setTimeout(() => {
         if (!dialog || !dialog.is(":visible")) return;
         const body = dialog.find(".modal-body");
@@ -294,7 +292,7 @@ $(function () {
     // the reading calls the plan asks for, runs its wait, reread and refresh timers, and publishes the answer the plan
     // shows. Each editor passes only what differs: the body of its reading call (requestBody) and the observable its
     // shown answer goes to (shown). The plan's own rules stay in SceModel.ReadPlan.
-    function ReadDriver(plan, requestBody, shown) {
+    function ReadDriver(plan, requestBody, shown, tickMs) {
         const self = this;
         let waitTimer = null;
         let rereadTimer = null;
@@ -322,7 +320,7 @@ $(function () {
                     rereadTimer = window.setTimeout(() => self.drive(plan.reread()), 1000);
                 } else if (effect.do === "timer") {
                     window.clearInterval(tickTimer);
-                    tickTimer = effect.on ? window.setInterval(() => self.drive(plan.tick()), VALUES_REFRESH_MS) : null;
+                    tickTimer = effect.on ? window.setInterval(() => self.drive(plan.tick()), tickMs()) : null;
                 }
             });
         };
@@ -504,7 +502,8 @@ $(function () {
         let planControl = null;
         const controlNow = () => _.find(owner.devices(), (d) => d.id === self.device());
         // the one driver for this plan: the reading call carries the control and the value box as its one choice
-        const driver = new ReadDriver(plan, () => ({device: controlNow(), choices: [self.value().trim()]}), self.planShown);
+        const driver = new ReadDriver(plan, () => ({device: controlNow(), choices: [self.value().trim()]}), self.planShown,
+            () => owner.refreshMs());
         const drive = driver.drive;
         // source, live tick and readiness of a control's read, as ReadPlan takes them (an MQTT topic not typed is not ready)
         const planArgs = (control) => {
@@ -765,7 +764,7 @@ $(function () {
         self.planShown = ko.observable(null);
         const readyNow = () => !(self.source() === "mqtt" && !self.mqttStateTopic().trim());
         // the one driver for this plan: the control's whole read body is the only thing this editor adds to it
-        const driver = new ReadDriver(plan, () => ({device: self.toDevice()}), self.planShown);
+        const driver = new ReadDriver(plan, () => ({device: self.toDevice()}), self.planShown, () => owner.refreshMs());
         const drive = driver.drive;
         // a change of the control, but not while show() loads it: one open, one read
         const changed = (kind) => {
@@ -902,7 +901,7 @@ $(function () {
                 self.loadValues();
                 self.refreshPreview();
                 return undefined;
-            }, VALUES_REFRESH_MS);
+            }, owner.refreshMs());
         };
         // the names arrive after the dialog opened, so it is fitted to the window again when they do
         self.valueRows.subscribe(() => fitDialog(owner.deviceDialog));
@@ -1704,6 +1703,9 @@ $(function () {
         };
 
         self._pluginSettings = () => self.settingsViewModel.settings.plugins.systemcommandeditor;
+
+        // the editors' refresh period in milliseconds: the live interval in seconds, at least 1, read each time a timer starts
+        self.refreshMs = () => Math.max(1, Number(ko.unwrap(self._pluginSettings().live_interval)) || 5) * 1000;
 
         self._coreFromSettings = () => {
             const plugin = self._pluginSettings();

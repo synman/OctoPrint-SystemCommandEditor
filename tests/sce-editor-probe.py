@@ -138,6 +138,7 @@ RUN_ANSWER = {"ok": True, "output": "done"}
 # the values call and the preview call the page makes: the calls the probe saw, the rows the values call answers
 # with, and the preview answer for each format the checks type (any other format previews as blank and no error)
 values_calls = []
+values_times = []
 preview_calls = []
 VALUE_ROWS = [
     {"name": "state", "kind": "text", "now": "Printing", "insert": "{state}"},
@@ -221,6 +222,8 @@ def handle_settings(route, request):
         real = route.fetch().json()
         real.setdefault("system", {})["actions"] = copy.deepcopy(FIXTURE_ACTIONS)
         real.setdefault("plugins", {}).setdefault("systemcommandeditor", {})["devices"] = copy.deepcopy(FIXTURE_DEVICES)
+        # the timing checks below were written for a 3 second refresh; the plugin's default is 5, so the fixture keeps 3
+        real["plugins"]["systemcommandeditor"]["live_interval"] = 3
         state["base"] = real
         state["current"] = copy.deepcopy(real)
     route.fulfill(status=200, content_type="application/json", body=json.dumps(state["current"]))
@@ -243,6 +246,7 @@ def handle_presets(route, request):
         return
     if body.get("command") == "values":
         values_calls.append(copy.deepcopy(body))
+        values_times.append(time.time())
         route.fulfill(status=200, content_type="application/json", body=json.dumps({"values": VALUE_ROWS}))
         return
     if body.get("command") == "preview":
@@ -1883,6 +1887,65 @@ def kind_checks():
     print("kind checks ran: %d" % (len(results) - results_before), flush=True)
 
 
+LIVE_INTERVAL_BOX = "#settings_plugin_systemcommandeditor input[data-bind*='live_interval']"
+STATUS_TIMEOUT_BOX = "#settings_plugin_systemcommandeditor input[data-bind*='status_timeout']"
+
+
+def set_live_interval(seconds):
+    # the value binding takes a typed number on change, so fill is followed by the change event
+    page.fill(LIVE_INTERVAL_BOX, seconds)
+    page.locator(LIVE_INTERVAL_BOX).dispatch_event("change")
+
+
+def gaps_of(times):
+    return [round(later - earlier, 2) for earlier, later in zip(times, times[1:])]
+
+
+def live_interval_checks():
+    """The status timeout box shows 10 and the cut line shows under Reads now. Then one live interval of 2 seconds
+    sets how often a live plugin read and the printer values are read again: about every 2 seconds, not every 3.
+    The interval is put back to 3, the value the timing checks expect, when this group ends."""
+    open_settings()
+    timeout_count = page.locator(STATUS_TIMEOUT_BOX).count()
+    timeout_value = page.input_value(STATUS_TIMEOUT_BOX) if timeout_count else None
+    check("the options row has a status timeout box that shows 10", timeout_count == 1 and timeout_value == "10",
+          "count=%d value=%r" % (timeout_count, timeout_value))
+    show_editor({"id": "live_cut", "type": "readout", "name": "Reads plugin",
+                 "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+    page.wait_for_timeout(400)
+    cut = page.locator("#sce-device-editor .sce-reads-now .help-block", has_text="200 characters").count()
+    check("Reads now says only the first 200 characters of the output are kept", cut == 1, "count=%d" % cut)
+    cancel_editor()
+    try:
+        set_live_interval("2")
+        show_editor({"id": "live_two", "type": "readout", "name": "Reads plugin",
+                     "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
+        page.wait_for_timeout(400)
+        mark = len(reading_times)
+        page.check("#sce-device-live")
+        page.wait_for_timeout(7500)
+        times = reading_times[mark:]
+        cancel_editor()
+        ticks = gaps_of(times[1:])
+        check("with live updates every 2 seconds, a live plugin read is read again about every 2 seconds",
+              len(times) >= 3 and all(1.6 <= gap <= 2.6 for gap in ticks),
+              "gaps=%s" % ticks)
+        show_editor({"id": "live_values", "type": "readout", "name": "Job", "read": {"printer": "values"},
+                     "format": "{progress:.0f}%"})
+        page.wait_for_timeout(400)
+        mark = len(values_times)
+        page.wait_for_timeout(7500)
+        times = values_times[mark:]
+        cancel_editor()
+        gaps = gaps_of(times)
+        check("the printer values refresh follows the same 2 second interval",
+              len(times) >= 3 and all(1.6 <= gap <= 2.6 for gap in gaps), "gaps=%s" % gaps)
+    finally:
+        if page.locator("#sce-device-editor").is_visible():
+            cancel_editor()
+        set_live_interval("3")
+
+
 def run_probe():
     global page
     started = time.time()
@@ -2892,7 +2955,7 @@ def run_probe():
         source_checks()
         open_checks()
         empty_format_checks()
-        for group in (values_checks, reading_checks, reading_more_checks, match_checks, kind_checks):
+        for group in (values_checks, reading_checks, reading_more_checks, match_checks, kind_checks, live_interval_checks):
             try:
                 group()
             except Exception as err:

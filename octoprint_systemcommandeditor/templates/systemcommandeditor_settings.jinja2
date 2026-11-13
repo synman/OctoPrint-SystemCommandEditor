@@ -168,7 +168,15 @@
         <input type="number" min="1" class="input-mini" data-bind="value: settingsViewModel.settings.plugins.systemcommandeditor.live_interval, enable: settingsViewModel.settings.plugins.systemcommandeditor.live_updates">
         {{ _('seconds') }}
     </label>
-    <span class="help-block">{{ _('Off by default. Each update runs every status command on the OctoPrint server.') }}</span>
+    <span class="help-block">{{ _('On by default. Each update runs every status command on the OctoPrint server. The one interval runs both the menu and the editor\'s refresh.') }}</span>
+    </div>
+    <div class="sce-option">
+    <label>
+        {{ _('Stop a status command after') }}
+        <input type="number" min="1" class="input-mini" data-bind="value: settingsViewModel.settings.plugins.systemcommandeditor.status_timeout">
+        {{ _('seconds') }}
+    </label>
+    <span class="help-block">{{ _('A status command or plugin read that takes longer shows Unknown. 10 by default.') }}</span>
     </div>
 </div>
 
@@ -601,6 +609,7 @@
                 <label class="control-label">{{ _('Reads now') }}</label>
                 <div class="controls">
                     <span class="sce-reads-now-text" data-bind="text: readsText, css: {'sce-format-error': readsError}"></span>
+                    <span class="help-block">{{ _('Only the first 200 characters of the output are kept.') }}</span>
                     <!-- ko if: isStatus -->
                     <div><button type="button" id="sce-device-test" class="btn" data-bind="click: testStatus, enable: canTest">{{ _('Test') }}</button></div>
                     <span class="help-block">{{ _('The command runs on the OctoPrint server when Test is clicked.') }}</span>
