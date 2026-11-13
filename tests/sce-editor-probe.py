@@ -1910,6 +1910,12 @@ def live_interval_checks():
     timeout_value = page.input_value(STATUS_TIMEOUT_BOX) if timeout_count else None
     check("the options row has a status timeout box that shows 10", timeout_count == 1 and timeout_value == "10",
           "count=%d value=%r" % (timeout_count, timeout_value))
+    timeout_max = page.get_attribute(STATUS_TIMEOUT_BOX, "max") if timeout_count else None
+    timeout_help = page.locator(STATUS_TIMEOUT_BOX).locator(
+        "xpath=ancestor::div[contains(@class, 'sce-option')][1]").locator(".help-block").inner_text() \
+        if timeout_count else ""
+    check("the status timeout box stops at 3600 and its help says 1 to 3600 seconds",
+          timeout_max == "3600" and "1 to 3600 seconds" in timeout_help, "max=%r help=%r" % (timeout_max, timeout_help))
     show_editor({"id": "live_cut", "type": "readout", "name": "Reads plugin",
                  "read": {"plugin": "probe", "helper": "probe_read", "live": False}})
     page.wait_for_timeout(400)
