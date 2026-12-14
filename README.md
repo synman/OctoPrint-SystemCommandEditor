@@ -4,11 +4,20 @@
 Add, edit, reorder and group the commands in OctoPrint's System menu, the power icon in the navigation bar,
 from **Settings → Plugins → System Command Editor**.
 
-![The editor](extras/screenshots/editor.png)
+![The System menu with printer, chamber and maintenance controls](extras/screenshots/menu.png)
 
-![The System menu](extras/screenshots/menu.png)
+![The controls list in the settings dialog](extras/screenshots/editor.png)
 
-![Editing a command](extras/screenshots/command.png)
+![Editing an action that shows print progress with Format tokens](extras/screenshots/command.png)
+
+## Documentation
+
+- [Operator's guide](docs/operators-guide.md): how to build and use controls, step by step.
+- [Install guide](docs/install-guide.md): install, first start, upgrade and uninstall.
+- [Troubleshooting](docs/troubleshooting.md): what a symptom means and how to fix it.
+- [Glossary](docs/glossary.md): the terms these documents use.
+
+This README is the reference for every setting and behavior.
 
 ## What it does
 
@@ -106,7 +115,8 @@ and never read the control.
 
 For a switch, the output is checked against an **On pattern** and an **Off pattern**, both regular expressions.
 The first pattern that matches decides the state. If neither pattern matches, the state is unknown. With no
-patterns, exit code 0 means on and any other exit code means off. **Matches**, under the Off pattern box, shows
+patterns, exit code 0 means on and any other exit code means off. A plugin or MQTT read has no exit code to
+vary, so with no patterns it reads On whenever the read answers without an error. **Matches**, under the Off pattern box, shows
 what the reading makes of these patterns: On, Off, Unknown, or what the exit code decides. A shell status command
 is read only on Test, so Matches shows Not read yet until then.
 
@@ -154,8 +164,9 @@ A status command that runs longer than the status timeout is stopped, and its co
 the `status_timeout` setting, in seconds, from 1 to 3600, and 10 by default.
 
 **Live updates** is on by default. When it is on, and the System menu is open, the menu checks the status of
-every control again on a timer. The interval is in seconds, at least 1, and 5 by default. The same interval also
-runs the editor's refresh of printer values and plugin reads. A read saved with `live: false` is skipped during
+every control again on a timer. The interval is in seconds, from 1 to 3600, and 5 by default. The same interval
+also runs the editor's refresh of printer values and plugin reads, which runs even with live updates off, so the
+interval box stays editable then. A read saved with `live: false` is skipped during
 live updates. Each update runs every status command on the OctoPrint server.
 
 These numbers stay fixed: the editor waits 300 ms after you type before it reads a control again, Reads now keeps
