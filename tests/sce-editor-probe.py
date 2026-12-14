@@ -1922,6 +1922,21 @@ def live_interval_checks():
     cut = page.locator("#sce-device-editor .sce-reads-now .help-block", has_text="200 characters").count()
     check("Reads now says only the first 200 characters of the output are kept", cut == 1, "count=%d" % cut)
     cancel_editor()
+    updates_box = "#settings_plugin_systemcommandeditor input[data-bind*='checked: settingsViewModel.settings.plugins.systemcommandeditor.live_updates']"
+    was_on = page.is_checked(updates_box)
+    if was_on:
+        page.uncheck(updates_box)
+    interval_enabled = page.is_enabled(LIVE_INTERVAL_BOX)
+    if was_on:
+        page.check(updates_box)
+    check("the live interval box stays editable with live updates off, since it also paces the editor's refresh",
+          interval_enabled, "enabled=%r" % interval_enabled)
+    interval_max = page.get_attribute(LIVE_INTERVAL_BOX, "max")
+    interval_help = page.locator(LIVE_INTERVAL_BOX).locator(
+        "xpath=ancestor::div[contains(@class, 'sce-option')][1]").locator(".help-block").inner_text()
+    check("the live interval box stops at 3600 and its help says 1 to 3600 seconds",
+          interval_max == "3600" and "1 to 3600 seconds" in interval_help,
+          "max=%r help=%r" % (interval_max, interval_help))
     try:
         set_live_interval("2")
         show_editor({"id": "live_two", "type": "readout", "name": "Reads plugin",
@@ -3540,12 +3555,12 @@ def match_checks():
     step("a switch whose Off pattern matches its output shows Off", switch_row("Matches sw", "x", "on", "Off"))
     step("a switch with neither pattern matching shows the Unknown line",
          switch_row("Matches sw", "x", "y", "Neither: the menu shows Unknown"))
-    step("a switch with both patterns empty reads the exit code: 0 shows On",
-         switch_row("Matches sw", "", "", "No patterns: the exit code decides, and it reads On"))
-    step("a switch whose patterns are only spaces reads the exit code too",
-         switch_row("Matches sw", "  ", " ", "No patterns: the exit code decides, and it reads On"))
-    step("a switch with both patterns empty reads the exit code: 1 shows Off",
-         switch_row("Matches exit", "", "", "No patterns: the exit code decides, and it reads Off"))
+    step("a plugin read switch with both patterns empty reads On when it answers",
+         switch_row("Matches sw", "", "", "No patterns: a read that answers without an error reads On"))
+    step("a plugin read switch whose patterns are only spaces reads the same way",
+         switch_row("Matches sw", "  ", " ", "No patterns: a read that answers without an error reads On"))
+    step("a plugin read switch with both patterns empty that reads Off says so, with no exit code",
+         switch_row("Matches exit", "", "", "No patterns: it reads Off"))
 
     def style_matches():
         show_editor({"id": "style_readout", "type": "readout", "name": "Reads plugin", "read": probe_read,

@@ -702,6 +702,8 @@ $(function () {
         neither: () => gettext("Neither: the menu shows Unknown"),
         "exit-on": () => gettext("No patterns: the exit code decides, and it reads On"),
         "exit-off": () => gettext("No patterns: the exit code decides, and it reads Off"),
+        "read-on": () => gettext("No patterns: a read that answers without an error reads On"),
+        "read-off": () => gettext("No patterns: it reads Off"),
         error: () => "",
         empty: () => gettext("Type the value this choice reads as"),
         match: () => gettext("Matches this choice"),
@@ -786,8 +788,12 @@ $(function () {
             return shown && shown.state ? String(shown.state) : gettext("nothing");
         });
         // Matches: the On and Off patterns checked against the answer the plan shows. An error shows as the error itself.
-        self.matchId = ko.pureComputed(() =>
-            window.SceModel.matchLine.switchLine(self.onPattern(), self.offPattern(), self.planShown()));
+        // a plugin or MQTT read has no exit code of its own: with no patterns it reads On whenever it answers
+        self.matchId = ko.pureComputed(() => {
+            const id = window.SceModel.matchLine.switchLine(self.onPattern(), self.offPattern(), self.planShown());
+            if (self.hasRead() && (id === "exit-on" || id === "exit-off")) return id === "exit-on" ? "read-on" : "read-off";
+            return id;
+        });
         self.matchesError = ko.pureComputed(() => self.matchId() === "error");
         self.matchesText = ko.pureComputed(() =>
             (self.matchesError() ? String(self.planShown().error) : MATCH_WORDS[self.matchId()]()));
@@ -1705,7 +1711,7 @@ $(function () {
         self._pluginSettings = () => self.settingsViewModel.settings.plugins.systemcommandeditor;
 
         // the editors' refresh period in milliseconds: the live interval in seconds, at least 1, read each time a timer starts
-        self.refreshMs = () => Math.max(1, Number(ko.unwrap(self._pluginSettings().live_interval)) || 5) * 1000;
+        self.refreshMs = () => Math.min(3600, Math.max(1, Number(ko.unwrap(self._pluginSettings().live_interval)) || 5)) * 1000;
 
         self._coreFromSettings = () => {
             const plugin = self._pluginSettings();

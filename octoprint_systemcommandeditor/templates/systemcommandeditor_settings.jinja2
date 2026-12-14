@@ -165,10 +165,10 @@
     <label class="checkbox">
         <input type="checkbox" data-bind="checked: settingsViewModel.settings.plugins.systemcommandeditor.live_updates">
         {{ _('Update control states and readouts while the System menu is open, every') }}
-        <input type="number" min="1" class="input-mini" data-bind="value: settingsViewModel.settings.plugins.systemcommandeditor.live_interval, enable: settingsViewModel.settings.plugins.systemcommandeditor.live_updates">
+        <input type="number" min="1" max="3600" class="input-mini" data-bind="value: settingsViewModel.settings.plugins.systemcommandeditor.live_interval">
         {{ _('seconds') }}
     </label>
-    <span class="help-block">{{ _('On by default. Each update runs every status command on the OctoPrint server. The one interval runs both the menu and the editor\'s refresh.') }}</span>
+    <span class="help-block">{{ _('On by default. Each update runs every status command on the OctoPrint server. The one interval, 1 to 3600 seconds, runs both the menu and the editor\'s refresh, which runs even with updates off.') }}</span>
     </div>
     <div class="sce-option">
     <label>
@@ -681,7 +681,7 @@
                 <label class="control-label" for="sce-device-off">{{ _('Off pattern') }}</label>
                 <div class="controls">
                     <input type="text" id="sce-device-off" class="input-block-level sce-mono" data-bind="textInput: offPattern">
-                    <span class="help-block">{{ _('Leave both empty to use the exit code: 0 means on.') }}</span>
+                    <span class="help-block"><!-- ko ifnot: hasRead -->{{ _('Leave both empty to use the exit code: 0 means on.') }}<!-- /ko --><!-- ko if: hasRead -->{{ _('Leave both empty and it reads On whenever the read answers without an error.') }}<!-- /ko --></span>
                     <!-- ko if: hasPlanRead -->
                     <div class="sce-format-shows" data-bind="css: {'sce-format-error': matchesError}"><span class="sce-format-shows-label">{{ _('Matches') }}</span> <span class="sce-shows-as-state sce-matches-text" data-bind="text: matchesText"></span></div>
                     <!-- /ko -->

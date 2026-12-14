@@ -1195,7 +1195,7 @@ $(function () {
         // optional: while the System menu stays open, re-check every device with a status on an interval
         self._startLive = () => {
             if (self._liveTimer !== undefined || !(self._data && self._data.live_updates)) return;
-            const seconds = Math.max(1, Number(self._data.live_interval) || 5);
+            const seconds = Math.min(3600, Math.max(1, Number(self._data.live_interval) || 5));
             self._liveTimer = window.setInterval(() => {
                 if (!$("#navbar_systemmenu").hasClass("open") || !(self._data && self._data.live_updates)) {
                     window.clearInterval(self._liveTimer);
