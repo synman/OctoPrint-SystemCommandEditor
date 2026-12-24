@@ -61,7 +61,7 @@ Goal: one row in the System menu that shows the plug's state and has a power but
 
 ### With shell commands
 
-You need two commands that turn the plug on and off. The example below is the one in the README for a Tasmota plug. Replace the address with yours.<!-- proof: README.md:264 -->
+You need two commands that turn the plug on and off. The example below is the one in the README for a Tasmota plug. Replace the address with yours.<!-- proof: README.md:265 -->
 
 1. Open **Settings > Plugins > System Command Editor**.
 2. Under Controls, click **Add control**. The **Add control** dialog opens.<!-- proof: editor.js:826, settings.jinja2:211 -->
@@ -74,7 +74,7 @@ You need two commands that turn the plug on and off. The example below is the on
 9. Click **Done**. The control is in the Controls list. It is not in the System menu yet: a switch is drawn only once it has at least one command.<!-- proof: menu.js:998-1005, 1500 -->
 10. Under Custom commands, click **Add command**. **Name**: `Printer on`. **Kind**: Shell command. **Command**: `curl -s "http://printer-plug.local/cm?cmnd=Power%20On"`. **Control**: Printer power. **Role**: On. Click **Done**.<!-- proof: settings.jinja2:381-446, 44-46 -->
 11. Click **Add command** again. **Name**: `Printer off`. **Command**: `curl -s "http://printer-plug.local/cm?cmnd=Power%20Off"`. **Control**: Printer power. **Role**: Off.
-12. Tick **Ask for confirmation before running** and type a message, such as `The hotend may still be hot.` Click **Done**.<!-- proof: settings.jinja2:464-466; README.md:272-273 -->
+12. Tick **Ask for confirmation before running** and type a message, such as `The hotend may still be hot.` Click **Done**.<!-- proof: settings.jinja2:464-466; README.md:273-274 -->
 13. Click **Save** in the settings dialog.
 
 What you see: open the System menu. A **Printer power** row shows a dot and the word On or Off. It has one power button. The button turns it Off while it is On, and On while it is Off. While the state is Unknown, the button is gray and its tooltip reads "State unknown".<!-- proof: menu.js:132-145, 1291-1293, 1320-1323 -->
@@ -83,23 +83,23 @@ The new commands are placed at the end of Custom commands. Move them where you w
 
 ### With a plugin preset
 
-If you run PSU Control, TP-Link Smartplug, Tasmota, OctoRelay, GPIO Control or USB Relay Control, a preset builds the control and its On and Off commands for you.<!-- proof: presets.py:594-603 -->
+If you run PSU Control, TP-Link Smartplug, Tasmota, OctoRelay, GPIO Control or USB Relay Control, a preset builds the control and its On and Off commands for you.<!-- proof: presets.py:597-606 -->
 
 1. Open **Settings > Plugins > System Command Editor**.
 2. Click **Add from presets**. The **Presets** dialog says "Checking this system…" while it looks.<!-- proof: settings.jinja2:498, 509 -->
 3. Leave **Only show what this system has** ticked. It is on when the dialog opens.<!-- proof: editor.js:1121, 1161 -->
 4. Under **Switches**, tick the plug. A plugin's rows come from the plugin's own settings:
-   - PSU Control: one row, named `Printer power`.<!-- proof: presets.py:424-436 -->
-   - TP-Link Smartplug: one row per plug that has an IP address, named by its label, or by the IP if it has no label.<!-- proof: presets.py:439-459 -->
-   - Tasmota: the same, one row per plug that has an IP address.<!-- proof: presets.py:462-483 -->
-   - OctoRelay: one row per active relay, `r1` to `r8`.<!-- proof: presets.py:486-506 -->
-   - GPIO Control and USB Relay Control: one row per configured entry.<!-- proof: presets.py:509-548 -->
+   - PSU Control: one row, named `Printer power`.<!-- proof: presets.py:427-439 -->
+   - TP-Link Smartplug: one row per plug that has an IP address, named by its label, or by the IP if it has no label.<!-- proof: presets.py:442-462 -->
+   - Tasmota: the same, one row per plug that has an IP address.<!-- proof: presets.py:465-486 -->
+   - OctoRelay: one row per active relay, `r1` to `r8`.<!-- proof: presets.py:489-509 -->
+   - GPIO Control and USB Relay Control: one row per configured entry.<!-- proof: presets.py:512-551 -->
 5. Click **Apply**.<!-- proof: settings.jinja2:534 -->
 6. Click **Save** in the settings dialog.
 
-What you see: a control and its On and Off commands, under a heading named **Plugin devices** in Custom commands. The On and Off commands carry the power icon in green and red.<!-- proof: editor.js:1285, `PLUGIN_DIVIDER` in presets.py:888; presets.py:407-410, 418-419 -->
+What you see: a control and its On and Off commands, under a heading named **Plugin devices** in Custom commands. The On and Off commands carry the power icon in green and red.<!-- proof: editor.js:1285, `PLUGIN_DIVIDER` in presets.py:891; presets.py:410-413, 421-422 -->
 
-A plugin preset reads the plugin's state, so the menu shows the state without a shell command. The preset sets the On and Off patterns for you. For example, the TP-Link preset matches `"currentState": "on"` and `"currentState": "off"`.<!-- proof: presets.py:449-455 -->
+A plugin preset reads the plugin's state, so the menu shows the state without a shell command. The preset sets the On and Off patterns for you. For example, the TP-Link preset matches `"currentState": "on"` and `"currentState": "off"`.<!-- proof: presets.py:452-458 -->
 
 In the System menu, the plug looks like the shell example above: a dot, the word On or Off, and one power button. The preset sets no confirmation. Add one as in [Confirmation](#confirmation).
 
@@ -116,7 +116,7 @@ A readout shows one line of text in the menu.
 ### From a preset
 
 1. Click **Add from presets**.
-2. Under **Readouts**, tick **Free disk**. Its row says "This system".<!-- proof: presets.py:14-15, editor.js:1171-1172 -->
+2. Under **Readouts**, tick **Free disk**. Its row says "This system".<!-- proof: presets.py:17-18, editor.js:1171-1172 -->
 3. Click **Apply**, then **Save**.
 
 What you see: a **Free disk** row under a **Status** heading, with text such as `14Gi free`.<!-- proof: editor.js:1324, `STATUS_SECTION` in `__init__.py:103`; screenshot below -->
@@ -126,7 +126,7 @@ What you see: a **Free disk** row under a **Status** heading, with text such as 
 1. Under Controls, click **Add control**.
 2. **Type**: Readout. **Name**: `Free disk`.
 3. **Source**: Shell status command.
-4. **Status command**: `df -h / | awk 'NR==2{print $4" free"}'` (the command the Free disk preset uses). A readout needs a status command.<!-- proof: presets.py:18; editor.js:838-841 -->
+4. **Status command**: `df -h / | awk 'NR==2{print $4" free"}'` (the command the Free disk preset uses). A readout needs a status command.<!-- proof: presets.py:21; editor.js:838-841 -->
 5. Click **Test**. **Reads now** shows the first 200 characters of the output.<!-- proof: settings.jinja2:612, status.py:9 -->
 6. Optional: type a **Format**. A format uses Python's format syntax with `{value}`, for example `{value:.1f}%` for a status command that prints a number. A number is used only if the format has a format spec after a colon; a bare `{value}` keeps the text. If the format cannot be used, the first line shows as it is. **Shows as** under the box shows the result.<!-- proof: status.py:83-112; settings.jinja2:634-646 -->
 7. Click **Done**.
@@ -172,7 +172,7 @@ What you see: a **Chamber Heater** row with a small arrow. Hover it to open the 
 
 Notes:
 
-- An MQTT publish command is never retained.<!-- proof: presets.py:587-589 and `retained_publish` in convert.py:196 -->
+- An MQTT publish command is never retained.<!-- proof: presets.py:590-592 and `retained_publish` in convert.py:196 -->
 - A Kind of MQTT publish needs the MQTT plugin. A saved MQTT publish stays editable without it.<!-- proof: README.md:69-70 -->
 
 ## Show print progress on an action row
@@ -180,10 +180,10 @@ Notes:
 An action row has buttons and an optional status text. This example uses the **Current job** preset, which has Pause, Resume and Cancel buttons and the progress under its name.
 
 1. Click **Add from presets**.
-2. Under **Actions**, tick **Current job**. Its row says "OctoPrint".<!-- proof: presets.py:703-717, 751; editor.js:1122-1128 -->
+2. Under **Actions**, tick **Current job**. Its row says "OctoPrint".<!-- proof: presets.py:706-720, 754; editor.js:1122-1128 -->
 3. Click **Apply**, then **Save**.
 
-The preset's Format is `{progress:.0f}% · {time_left} left`.<!-- proof: presets.py:716 -->
+The preset's Format is `{progress:.0f}% · {time_left} left`.<!-- proof: presets.py:719 -->
 
 To change it:
 
@@ -194,7 +194,7 @@ To change it:
 
 ![Editing the Current job action](../extras/screenshots/command.png)
 
-What you see: the menu shows the Current job name with the text under it, and the three buttons. Pause works only while printing, Resume only while paused, and Cancel while printing or paused. The buttons are gray when they do not apply.<!-- proof: presets.py:707-713; menu.js:1349-1357 -->
+What you see: the menu shows the Current job name with the text under it, and the three buttons. Pause works only while printing, Resume only while paused, and Cancel while printing or paused. The buttons are gray when they do not apply.<!-- proof: presets.py:710-716; menu.js:1349-1357 -->
 
 ### The Format names
 
@@ -232,7 +232,7 @@ A link command opens a page in a new tab. Nothing is sent to OctoPrint.
 
 **Run now** is not offered for a link.<!-- proof: editor.js:599 -->
 
-If a snapshot URL is set in OctoPrint's webcam settings, **Add from presets** also offers a **Webcam snapshot** link.<!-- proof: `_snapshot_url` in `__init__.py:363-369`; presets.py:773-777 -->
+If a snapshot URL is set in OctoPrint's webcam settings, **Add from presets** also offers a **Webcam snapshot** link.<!-- proof: `_snapshot_url` in `__init__.py:363-369`; presets.py:776-780 -->
 
 ## Sections and headings
 
@@ -243,7 +243,7 @@ A section is a divider line in the menu with an optional heading above the comma
 3. Click **Done**, then **Save**.
 4. Move the commands under the new section. See [Reorder](#reorder-sections-controls-and-commands).
 
-The presets use the section names **Status** (readouts), **Maintenance** and **Plugin devices**. If a section with that name does not exist, the preset makes it at the end of the list.<!-- proof: editor.js:1225-1237, 1324; `__init__.py:436`; presets.py:888 -->
+The presets use the section names **Status** (readouts), **Maintenance** and **Plugin devices**. If a section with that name does not exist, the preset makes it at the end of the list.<!-- proof: editor.js:1225-1237, 1324; `__init__.py:436`; presets.py:891 -->
 
 A built-in command can have a heading too. See [Built-in commands](#built-in-commands).
 
@@ -283,13 +283,13 @@ A command that belongs to a control can also depend on the control's state.
 <!-- proof: editor.js:243-244; settings.jinja2:75-100 -->
 
 - The states are checkboxes when SCE knows the control's state words. Otherwise you type them, split by commas.<!-- proof: editor.js:195-213, 232-237; settings.jinja2:87-94 -->
-- A control that reads a number, such as the job's progress or a temperature, has no states and offers no limit.<!-- proof: presets.py:1051-1052, editor.js:281-283 -->
+- A control that reads a number, such as the job's progress or a temperature, has no states and offers no limit.<!-- proof: presets.py:1055-1056, editor.js:281-283 -->
 - A state that is unknown never blocks a command. Matching ignores upper and lower case.<!-- proof: adapters.py:233-234, 243-244 -->
 - A built-in OctoPrint command is never judged by its control's state.<!-- proof: settings.jinja2:72 shows the block only when the command is not built in; menu.js:47-52 -->
 
 If you run a limited command anyway, the server refuses it and gives the same reason.<!-- proof: `_run` in `__init__.py:306-317` -->
 
-The presets set limits only where the command cannot work in that state. Examples: Pause runs only while printing, Resume only while paused, Home on the Printer control does not run while printing, and Better Grbl Support's Home runs only while the control reads Idle or Alarm.<!-- proof: presets.py:707-713, 722-723, 558-559 -->
+The presets set limits only where the command cannot work in that state. Examples: Pause runs only while printing, Resume only while paused, Home on the Printer control does not run while printing, and Better Grbl Support's Home runs only while the control reads Idle or Alarm.<!-- proof: presets.py:710-716, 725-726, 561-562 -->
 
 ## Confirmation
 
@@ -331,13 +331,13 @@ OctoPrint's own Shutdown, Reboot, Restart and Restart in safe mode commands show
 
 Out of the box, Shutdown has the heading **System**. All four have icons.<!-- proof: `get_settings_defaults` in `__init__.py:161-166` -->
 
-On first start with no controls, SCE groups them into two switches: one named after the host with Reboot (role Restart) and Shutdown (role Off), and an **OctoPrint** switch with Restart and Restart in safe mode. The presets dialog adds or removes these two.<!-- proof: presets.py:107-127; `_skin_system_entries` in `__init__.py:387-400`; editor.js:1301-1310 -->
+On first start with no controls, SCE groups them into two switches: one named after the host with Reboot (role Restart) and Shutdown (role Off), and an **OctoPrint** switch with Restart and Restart in safe mode. The presets dialog adds or removes these two.<!-- proof: presets.py:110-130; `_skin_system_entries` in `__init__.py:387-400`; editor.js:1301-1310 -->
 
 A built-in command that is on a control cannot share it with a custom command.<!-- proof: editor.js:478-482 -->
 
 ## Backups of your commands
 
-SCE stores your commands in OctoPrint's own `system.actions` setting in `config.yaml`. It keeps no copy of its own.<!-- proof: `__init__.py:149-151, 483-492` --> Controls and the options are saved in the plugin's settings in the same file, under `plugins.systemcommandeditor`.<!-- proof: `get_settings_defaults` in `__init__.py:160-174`; README.md:281-282 -->
+SCE stores your commands in OctoPrint's own `system.actions` setting in `config.yaml`. It keeps no copy of its own.<!-- proof: `__init__.py:149-151, 483-492` --> Controls and the options are saved in the plugin's settings in the same file, under `plugins.systemcommandeditor`.<!-- proof: `get_settings_defaults` in `__init__.py:160-174`; README.md:282-283 -->
 
 SCE makes one backup automatically: a file written once when you upgrade from 1.x. See the [install guide](install-guide.md#upgrade-from-1x).
 
@@ -353,29 +353,29 @@ Sources of presets:
 
 | Source | What it offers |
 |---|---|
-| Host and OctoPrint switches | a host switch with reboot and shutdown, and an OctoPrint switch with restart and restart in safe mode<!-- proof: presets.py:107-111 --> |
-| System readouts | Free disk, Free memory, Load, Uptime, CPU temperature, Power and throttling, IP address, Wi-Fi signal<!-- proof: presets.py:12-69 --> |
-| Maintenance | Back up OctoPrint now, Delete timelapses older than 30 days, Delete logs older than 7 days, Sync the clock, Turn Wi-Fi power saving off, Update the system's packages<!-- proof: presets.py:193-194, 204-279 --> |
-| Webcam services | one switch per known webcam or stream service, plus one for each camera named in the octoprint_deploy file, plus OctoPrint Docker<!-- proof: presets.py:783-883 --> |
-| OctoPrint | Connection, Current job, Printer, G-code macros, Custom event, one temperature readout per heater, Printer value, and a Webcam snapshot link when a snapshot URL is set<!-- proof: presets.py:680-778 --> |
-| Plugins | PSU Control, TP-Link Smartplug, Tasmota, OctoRelay, GPIO Control, USB Relay Control, Better Grbl Support, MQTT<!-- proof: presets.py:594-603 --> |
+| Host and OctoPrint switches | a host switch with reboot and shutdown, and an OctoPrint switch with restart and restart in safe mode<!-- proof: presets.py:110-114 --> |
+| System readouts | Free disk, Free memory, Load, Uptime, CPU temperature, Power and throttling, IP address, Wi-Fi signal<!-- proof: presets.py:15-72 --> |
+| Maintenance | Back up OctoPrint now, Delete timelapses older than 30 days, Delete logs older than 7 days, Sync the clock, Turn Wi-Fi power saving off, Update the system's packages<!-- proof: presets.py:196-197, 207-282 --> |
+| Webcam services | one switch per known webcam or stream service, plus one for each camera named in the octoprint_deploy file, plus OctoPrint Docker<!-- proof: presets.py:786-886 --> |
+| OctoPrint | Connection, Current job, Printer, G-code macros, Custom event, one temperature readout per heater, Printer value, and a Webcam snapshot link when a snapshot URL is set<!-- proof: presets.py:683-781 --> |
+| Plugins | PSU Control, TP-Link Smartplug, Tasmota, OctoRelay, GPIO Control, USB Relay Control, Better Grbl Support, MQTT<!-- proof: presets.py:597-606 --> |
 
 Notes:
 
-- A maintenance row that needs `sudo` says "Needs passwordless sudo" when the system lacks it. A webcam service that is not on the system is marked "Not detected on this system".<!-- proof: presets.py:303, 882; editor.js:1197 -->
-- **Printer** (home, cool down, emergency stop) says "Not for Grbl machines: use the Grbl control's Home and Reset".<!-- proof: presets.py:761-762 -->
-- **Printer value** is a starting point for a readout of any other printer value. It starts with the Format `{state}`.<!-- proof: presets.py:766-771 -->
-- An MQTT command never sets the retain flag.<!-- proof: presets.py:587-589 -->
+- A maintenance row that needs `sudo` says "Needs passwordless sudo" when the system lacks it. A webcam service that is not on the system is marked "Not detected on this system".<!-- proof: presets.py:306, 885; editor.js:1197 -->
+- **Printer** (home, cool down, emergency stop) says "Not for Grbl machines: use the Grbl control's Home and Reset".<!-- proof: presets.py:764-765 -->
+- **Printer value** is a starting point for a readout of any other printer value. It starts with the Format `{state}`.<!-- proof: presets.py:769-774 -->
+- An MQTT command never sets the retain flag.<!-- proof: presets.py:590-592 -->
 
 ## First start
 
-When SCE starts for the first time and there are no controls yet, it adds the OctoPrint Connection switch, the host and OctoPrint switches, the readouts that this system supports (Free disk and CPU temperature when they work), the maintenance commands it detects (Back up OctoPrint now when OctoPrint's own command is found), and each plugin or webcam switch that is not marked unavailable.<!-- proof: `_load_sample_presets` in `__init__.py:402-442`; `first_start_presets` in presets.py:1064-1080; `sample` flags in presets.py:17, 45, 217 -->
+When SCE starts for the first time and there are no controls yet, it adds the OctoPrint Connection switch, the host and OctoPrint switches, the readouts that this system supports (Free disk and CPU temperature when they work), the maintenance commands it detects (Back up OctoPrint now when OctoPrint's own command is found), and each plugin or webcam switch that is not marked unavailable.<!-- proof: `_load_sample_presets` in `__init__.py:402-442`; `first_start_presets` in presets.py:1068-1084; `sample` flags in presets.py:20, 48, 220 -->
 
 This runs once.<!-- proof: `presets_loaded` in `__init__.py:173, 372-374, 441` -->
 
 ## For plugin authors: the `state_values` helper
 
-A plugin can tell SCE which state words its status read can report. Export a helper named `state_values`: a function with no arguments that returns a list of strings. SCE calls it on the OctoPrint server and offers the words as checkboxes in the **Available when ... is:** picker.<!-- proof: `_helper_states` in presets.py:1026-1037 -->
+A plugin can tell SCE which state words its status read can report. Export a helper named `state_values`: a function with no arguments that returns a list of strings. SCE calls it on the OctoPrint server and offers the words as checkboxes in the **Available when ... is:** picker.<!-- proof: `_helper_states` in presets.py:1029-1041 -->
 
 ```python
 # in your plugin's __init__.py
@@ -389,8 +389,8 @@ __plugin_helpers__ = {
 }
 ```
 
-- A helper that is missing, raises, or returns anything other than a list of strings is ignored.<!-- proof: presets.py:1030-1037 -->
-- Without the helper, SCE uses a built-in list for Better Grbl Support: Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep, Reset and N/A. For any other plugin the picker is a text box.<!-- proof: `STATE_LISTS` in presets.py:1013-1015, 1053-1061 -->
+- A helper that is missing, raises, or returns anything other than a list of strings is ignored.<!-- proof: presets.py:1033-1041 -->
+- Without the helper, SCE uses a built-in list for Better Grbl Support: Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep, Reset and N/A. For any other plugin the picker is a text box.<!-- proof: `STATE_LISTS` in presets.py:1016-1018, 1057-1065 -->
 - The word a control reports is the first line of its read text, cut at the first `:` and trimmed.<!-- proof: `state_word` in adapters.py:193-201 -->
 
 <!-- Keeping this current: Update this guide when any of these change: `__init__.py` (settings defaults, `printer_state`, API, first start), `status.py` (patterns, Format, limits), `adapters.py` (reads, conditions), `presets.py` (presets and their names), `templates/systemcommandeditor_settings.jinja2` (UI labels), `static/js/systemcommandeditor.js` (editor behavior and messages), `static/js/systemcommandeditor_menu.js` (menu behavior). Re-check the line numbers in each `<!— proof: ... —>` after any edit to those files. -->

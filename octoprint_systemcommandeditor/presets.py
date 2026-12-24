@@ -1,4 +1,5 @@
 import copy
+import logging
 import os
 import re
 import shlex
@@ -8,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .convert import free_key
 from .status import check_devices, run_status, temp_token, temp_tokens
+
+_logger = logging.getLogger("octoprint.plugins.systemcommandeditor")
 
 CATALOG = [
     {
@@ -1031,6 +1034,7 @@ def _helper_states(plugin_id, plugin_manager):
             return None
         values = helper()
     except Exception:
+        _logger.warning("The state_values helper of %s failed, so its states are not offered", plugin_id, exc_info=True)
         return None
     if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
         return None

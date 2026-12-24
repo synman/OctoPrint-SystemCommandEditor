@@ -7,17 +7,17 @@ Terms used here are defined in the [glossary](glossary.md). Daily use: [operator
 
 ## Prerequisites
 
-- OctoPrint 1.9 or newer, including 2.0.<!-- proof: README.md:335 -->
+- OctoPrint 1.9 or newer, including 2.0.<!-- proof: README.md:336 -->
 - Python 3.7 or newer, the Python that runs OctoPrint.<!-- proof: `requires-python = ">=3.7,<4"` in pyproject.toml:15; `__plugin_pythoncompat__` in `__init__.py:689` -->
-- Tested: 2.1 on OctoPrint 1.11.8 and 2.0.0rc5. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and 2.0.0rc5.<!-- proof: README.md:335-336 -->
+- Tested: 2.1 on OctoPrint 1.11.8 and 2.0.0rc5. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and 2.0.0rc5.<!-- proof: README.md:336-337 -->
 - Internet access from the OctoPrint host for the Plugin Manager install, or for the `pip` install below.
-- The plugin needs no extra Python packages.<!-- proof: `dependencies = []` in pyproject.toml:16 -->
+- No extra Python packages. The plugin needs `flask` and `pyyaml`, and OctoPrint installs both.<!-- proof: `dependencies` in pyproject.toml:16-19 -->
 
 Nice to have, only for some features:
 
 - The MQTT plugin, for the **MQTT topic** source and the **MQTT publish** command kind.<!-- proof: `offers` in `__init__.py:199-202`; README.md:69-70, 88-92 -->
-- PSU Control, TP-Link Smartplug, Tasmota, OctoRelay, GPIO Control, USB Relay Control or Better Grbl Support, for their presets.<!-- proof: `PLUGINS` in presets.py:594-603 -->
-- Passwordless `sudo` for the OctoPrint user, for any command that uses `sudo`.<!-- proof: README.md:273-274; "Needs passwordless sudo" note in presets.py:303 -->
+- PSU Control, TP-Link Smartplug, Tasmota, OctoRelay, GPIO Control, USB Relay Control or Better Grbl Support, for their presets.<!-- proof: `PLUGINS` in presets.py:597-606 -->
+- Passwordless `sudo` for the OctoPrint user, for any command that uses `sudo`.<!-- proof: README.md:274-275; "Needs passwordless sudo" note in presets.py:306 -->
 
 Permissions: the System menu and the plugin's API need OctoPrint's System permission. Testing a reading in the editor also needs the Settings permission.<!-- proof: `on_api_command` in `__init__.py:182-190` -->
 
@@ -29,7 +29,7 @@ OctoPrint's Plugin Manager labels are OctoPrint's own and are not checked agains
 2. Search for **System Command Editor** and click **Install**.
    Or paste this URL in **...from URL** and click **Install**:
    `https://github.com/synman/OctoPrint-SystemCommandEditor/archive/master.zip`
-<!-- proof: README.md:338-342 -->
+<!-- proof: README.md:352-356 -->
 3. Restart OctoPrint when the Plugin Manager asks.
 
 Or install with the Python that runs OctoPrint:
@@ -38,7 +38,7 @@ Or install with the Python that runs OctoPrint:
 pip install https://github.com/synman/OctoPrint-SystemCommandEditor/archive/master.zip
 ```
 
-<!-- proof: README.md:340-342 --> Use the virtual environment that runs OctoPrint, then restart OctoPrint the way your system does.
+<!-- proof: README.md:354-356 --> Use the virtual environment that runs OctoPrint, then restart OctoPrint the way your system does.
 
 ## What the first start does
 
@@ -50,10 +50,10 @@ Then, if the plugin has not yet added its sample controls, it starts a backgroun
 
 When there are no controls yet, that step adds:
 
-1. The host and OctoPrint switches, which group OctoPrint's own Shutdown, Reboot, Restart and Restart in safe mode commands.<!-- proof: `_skin_system_entries` in `__init__.py:387-400`; presets.py:107-111 -->
-2. The sample readouts this system supports. Of the eight readout presets, Free disk and CPU temperature are the samples. Each is added only if it works on this system. They go under a heading named **Status**.<!-- proof: `sample_devices` in presets.py:130-135; `sample` flags in presets.py:17, 45; `STATUS_SECTION` in `__init__.py:103`; `_load_sample_presets` in `__init__.py:408-416` -->
-3. The maintenance commands it can use. Back up OctoPrint now is the one marked as a sample. They go under a heading named **Maintenance**.<!-- proof: presets.py:217; `__init__.py:422-438` -->
-4. The OctoPrint Connection switch, and each plugin or webcam switch that is not marked unavailable.<!-- proof: `first_start_presets` in presets.py:1064-1080; `_add_ready_made` in `__init__.py:444-461` -->
+1. The host and OctoPrint switches, which group OctoPrint's own Shutdown, Reboot, Restart and Restart in safe mode commands.<!-- proof: `_skin_system_entries` in `__init__.py:387-400`; presets.py:110-114 -->
+2. The sample readouts this system supports. Of the eight readout presets, Free disk and CPU temperature are the samples. Each is added only if it works on this system. They go under a heading named **Status**.<!-- proof: `sample_devices` in presets.py:133-138; `sample` flags in presets.py:20, 48; `STATUS_SECTION` in `__init__.py:103`; `_load_sample_presets` in `__init__.py:408-416` -->
+3. The maintenance commands it can use. Back up OctoPrint now is the one marked as a sample. They go under a heading named **Maintenance**.<!-- proof: presets.py:220; `__init__.py:422-438` -->
+4. The OctoPrint Connection switch, and each plugin or webcam switch that is not marked unavailable.<!-- proof: `first_start_presets` in presets.py:1068-1084; `_add_ready_made` in `__init__.py:444-461` -->
 
 If you already have controls, and the sample step has not run before, it adds only the host and OctoPrint switches, and only when neither exists and no built-in command is grouped yet.<!-- proof: `_skin_system_entries` in `__init__.py:387-395`; `_load_sample_presets` in `__init__.py:417-418` -->
 
@@ -61,7 +61,7 @@ Everything it adds can be removed in **Settings > Plugins > System Command Edito
 
 ## Upgrade from 1.x
 
-Versions before 2.0 kept a second copy of the commands in the plugin's own settings and copied it back over `system.actions` on every start.<!-- proof: README.md:286-288 -->
+Versions before 2.0 kept a second copy of the commands in the plugin's own settings and copied it back over `system.actions` on every start.<!-- proof: README.md:287-289 -->
 
 On the first start after the upgrade, SCE converts your commands in place, once:
 
@@ -74,7 +74,7 @@ On the first start after the upgrade, SCE converts your commands in place, once:
 ### The backup file
 
 - Name: `pre-2.0-backup-<YYYYMMDD-HHMMSS>.yaml`.<!-- proof: `__init__.py:642-644` -->
-- Folder: the plugin's data folder, which is `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: `get_plugin_data_folder()` in `__init__.py:643`; README.md:292 -->
+- Folder: the plugin's data folder, which is `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: `get_plugin_data_folder()` in `__init__.py:643`; README.md:293 -->
 - Contents: two keys, `system_actions` and `plugin_actions`.<!-- proof: `__init__.py:647-651` -->
 - It is written only when at least one of the two lists has something in it.<!-- proof: `__init__.py:640-641` -->
 - If the file cannot be written, the log says "Could not save a backup of the system commands to <path>" and the conversion goes on.<!-- proof: `__init__.py:654-655` -->
@@ -102,28 +102,28 @@ The plugin's settings carry a version number, now 11. On the first start after t
 | Settings version | What its step changes | Log line when it changes something |
 |---|---|---|
 | 3 | Readouts get a place in the custom commands list, after the last entry of their section, or at the end.<!-- proof: `place_readouts`, convert.py:356 --> | "Placed readouts in the custom commands list" |
-| 4 | Presets already in use are marked, so the picker can track them by id.<!-- proof: `mark_presets`, presets.py:343 --> | "Marked the presets already in use, so the picker can track them by id" |
+| 4 | Presets already in use are marked, so the picker can track them by id.<!-- proof: `mark_presets`, presets.py:346 --> | "Marked the presets already in use, so the picker can track them by id" |
 | 5 | Link controls become standalone link commands at the end of the list.<!-- proof: `link_devices`, convert.py:105 --> | "Turned the link controls into standalone link commands" |
 | 6 | TP-Link and Tasmota plug reads that were saved with live updates off get live updates again.<!-- proof: `live_plug_reads`, convert.py:133 --> | "Put the TP-Link and Tasmota plug reads back in live updates" |
 | 7 | On and Off switch commands with the old default icons get the toggle icons.<!-- proof: `role_icons`, convert.py:152 --> | "Gave the On and Off switch commands the toggle icons" |
 | 8 | Those then get the power icon, green for On and red for Off.<!-- proof: `power_icons`, convert.py:174 --> | "Gave the On and Off switch commands the power icon in green and red" |
 | 9 | MQTT publish commands are saved as non-retained.<!-- proof: `retained_publish`, convert.py:196 --> | "Made the MQTT publish commands non-retained" |
-| 10 | Job progress controls with no Format get `{value:.0f}%`.<!-- proof: `progress_format`, convert.py:220; README.md:317 --> | "Gave the job progress controls the percent format" |
+| 10 | Job progress controls with no Format get `{value:.0f}%`.<!-- proof: `progress_format`, convert.py:220; README.md:318 --> | "Gave the job progress controls the percent format" |
 | 11 | Printer readouts (job progress and temperatures) move to the named printer values.<!-- proof: `printer_values_formats`, convert.py:310 --> | "Moved the printer readouts to the named printer values" |
 
 <!-- proof for the log lines: `__init__.py:533, 541, 549, 557, 565, 573, 583, 595, 607` -->
 
 Version 2 is the conversion from 1.x above. A saved version of 2 or higher skips it.<!-- proof: `current < 2` in `__init__.py:506` -->
 
-Version 11 rewrites a Format that names `{value}`, `{actual}` or `{target}` to the matching printer value, such as `{progress:.0f}%`. A control whose Format names anything else is left as it is.<!-- proof: README.md:318-321; `printer_values_formats` in convert.py:310-327 -->
+Version 11 rewrites a Format that names `{value}`, `{actual}` or `{target}` to the matching printer value, such as `{progress:.0f}%`. A control whose Format names anything else is left as it is.<!-- proof: README.md:319-322; `printer_values_formats` in convert.py:310-327 -->
 
 ### Live updates are on by default
 
-Live updates default to on, at 5 seconds.<!-- proof: `get_settings_defaults` in `__init__.py:169-170` --> This is a default, not a step, and nothing is logged for it. OctoPrint does not save a value equal to its default, so an install that had live updates off gets them on at the upgrade.<!-- proof: README.md:323-325 --> Each update runs every status command on the server. To turn them off, untick **Update control states and readouts while the System menu is open** and click **Save**.<!-- proof: `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2:167` -->
+Live updates default to on, at 5 seconds.<!-- proof: `get_settings_defaults` in `__init__.py:169-170` --> This is a default, not a step, and nothing is logged for it. OctoPrint does not save a value equal to its default, so an install that had live updates off gets them on at the upgrade.<!-- proof: README.md:324-326 --> Each update runs every status command on the server. To turn them off, untick **Update control states and readouts while the System menu is open** and click **Save**.<!-- proof: `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2:167` -->
 
 ### TP-Link Smartplug and live updates
 
-Live updates with TP-Link Smartplug need TP-Link Smartplug 2.0.4 or later. Earlier versions open a new connection for every read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:327-328; not checked in code --> If your plug misbehaves, update that plugin, or untick **Include in live updates** on the plug's control.
+Live updates with TP-Link Smartplug need TP-Link Smartplug 2.0.4 or later. Earlier versions open a new connection for every read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:328-329; not checked in code --> If your plug misbehaves, update that plugin, or untick **Include in live updates** on the plug's control.
 
 ### Upgrade in the usual way
 
@@ -136,10 +136,10 @@ OctoPrint's Software Update can offer new releases of SCE. The plugin registers 
 
 What stays in `config.yaml`:
 
-- Your commands stay in OctoPrint's `system.actions`, and stay in the System menu. SCE keeps no copy of its own.<!-- proof: README.md:278-280; `__init__.py:149-151` -->
-- Icons and section headings stay saved on the commands as two extra keys, `icon` and a divider's `name`, which OctoPrint ignores.<!-- proof: README.md:280-281 -->
+- Your commands stay in OctoPrint's `system.actions`, and stay in the System menu. SCE keeps no copy of its own.<!-- proof: README.md:279-281; `__init__.py:149-151` -->
+- Icons and section headings stay saved on the commands as two extra keys, `icon` and a divider's `name`, which OctoPrint ignores.<!-- proof: README.md:281-282 -->
 - A link command has a URL and no shell command, so OctoPrint alone cannot run it.<!-- proof: `isLink` comment in menu.js:273-275, 1049-1050 -->
-- The plugin's own settings stay under `plugins.systemcommandeditor`: the controls, the four options, and the icons and headings of OctoPrint's built-in entries.<!-- proof: `get_settings_defaults` in `__init__.py:160-174`; README.md:281-282 --> The plugin has no uninstall step: its class implements only `SettingsPlugin`, `TemplatePlugin`, `AssetPlugin`, `SimpleApiPlugin` and `StartupPlugin`.<!-- proof: `__init__.py:142-148` -->
+- The plugin's own settings stay under `plugins.systemcommandeditor`: the controls, the four options, and the icons and headings of OctoPrint's built-in entries.<!-- proof: `get_settings_defaults` in `__init__.py:160-174`; README.md:282-283 --> The plugin has no uninstall step: its class implements only `SettingsPlugin`, `TemplatePlugin`, `AssetPlugin`, `SimpleApiPlugin` and `StartupPlugin`.<!-- proof: `__init__.py:142-148` -->
 
 Only shell commands keep working. Links, G-code, MQTT publishes, plugin calls and readout placements have no shell command for OctoPrint to run. A switch's On and Off commands become two plain commands. Delete what you no longer want in the editor before you uninstall.
 

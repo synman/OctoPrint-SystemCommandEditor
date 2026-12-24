@@ -250,10 +250,11 @@ __plugin_helpers__ = {
 }
 ```
 
-Better Grbl Support adds this helper in a version that is not released yet. Until a plugin exports it, the editor
-uses a built-in list for Better Grbl Support. That list
-holds its Grbl states: Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep, Reset and N/A. For any other plugin,
-the picker is a text box.
+Better Grbl Support exports this helper since 2.3.3. With an older version, the editor uses a built-in list of its
+Grbl states: Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep, Reset and N/A. For any other plugin without the
+helper, the picker is a text box.
+
+A helper that raises an error is treated as absent, and the error goes to `octoprint.log` as a warning.
 
 ## Examples
 
@@ -334,6 +335,19 @@ and the bed by name, and the Printer value preset is a starting point for a read
 
 OctoPrint 1.9 or newer, including 2.0, on Python 3.7 or newer. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and
 2.0.0rc5. 2.1 was tested on 1.11.8 and 2.0.0rc5.
+
+## Dependencies
+
+Always needed:
+
+- OctoPrint, the host this plugin runs in. The plugin never installs OctoPrint itself.
+- `flask` and `pyyaml`. OctoPrint installs both, so installing this plugin adds no package. `pyproject.toml` names them
+  because the plugin imports them: `flask` for its API answers, `pyyaml` to save a backup of the system commands.
+
+Only to read another plugin's state in a control: that plugin, such as MQTT, PSU Control or Better Grbl Support.
+
+Only to run the tests: `pytest`, and Node.js for the menu and editor tests. The browser probes and live proofs name
+their own needs under [Development](#development).
 
 ## Setup
 

@@ -1,5 +1,6 @@
 import copy
 import json
+import logging
 import os
 import subprocess
 import time
@@ -1176,11 +1177,15 @@ def test_state_list_takes_a_plugin_helper_list_first():
     assert result == {"source": "helper", "states": ["Idle", "Hold"]}
 
 
-def test_state_list_falls_back_to_the_catalog_when_the_helper_raises():
+def test_state_list_falls_back_to_the_catalog_and_logs_when_the_helper_raises(caplog):
     manager = Helpers("bettergrblsupport", state_values=boom)
-    assert state_list({"plugin": "bettergrblsupport", "helper": "state"}, manager) == {
-        "source": "catalog", "states": GRBL_CATALOG,
-    }
+    with caplog.at_level(logging.WARNING, logger="octoprint.plugins.systemcommandeditor"):
+        result = state_list({"plugin": "bettergrblsupport", "helper": "state"}, manager)
+    assert result == {"source": "catalog", "states": GRBL_CATALOG}
+    (record,) = caplog.records
+    assert record.name == "octoprint.plugins.systemcommandeditor"
+    assert "bettergrblsupport" in record.getMessage()
+    assert str(record.exc_info[1]) == "no state"
 
 
 def test_state_list_falls_back_to_the_catalog_when_the_helper_is_absent_or_returns_no_list():
