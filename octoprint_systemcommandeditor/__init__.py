@@ -153,6 +153,8 @@ class SystemCommandEditorPlugin(
     def __init__(self):
         # one MQTT cache per plugin instance: each topic is subscribed once for the life of the plugin
         self._mqtt = MqttCache()
+        # the last read error of each control, so a menu that polls every few seconds logs a fault once
+        self._read_errors = {}
 
     def get_settings_defaults(self):
         # Icons and headings for OctoPrint's own System menu entries, which its config has no place for. These are
@@ -179,14 +181,21 @@ class SystemCommandEditorPlugin(
     def get_api_commands(self):
         return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": [], "reading": ["device"]}
 
+    # Log lines name a command or control by its id, with the same error or reason the page shows. They never carry
+    # what it runs or sends, or the text a read answers beyond a state word: any of those can hold a secret. OctoPrint
+    # itself logs every 403, 404 and 409 as a warning with its path, so a refusal here only adds the reason.
+
     def on_api_command(self, command, data):
         if not Permissions.SYSTEM.can():
+            self._logger.debug("Refused a %s request: the user lacks the System permission", command)
             flask.abort(403)
+        self._logger.debug("Answering a %s request", command)
         if command == "status":
             return flask.jsonify(results=self._status(data["ids"], data.get("live") is True))
         if command == "reading":
             # testing a reading runs it, so it needs the Settings permission as well as System
             if not Permissions.SETTINGS.can():
+                self._logger.debug("Refused a reading request: the user lacks the Settings permission")
                 flask.abort(403)
             return flask.jsonify(**self._reading(data))
         if command == "run":
@@ -224,8 +233,24 @@ class SystemCommandEditorPlugin(
             devices.append(self._tokened(device, reads))
 
         results = self._check(devices, reads, [i for i in ids if i not in skipped], self._action_entries() + self._core_entries())
+        self._log_reads(devices, results)
         results.update({i: skipped[i] for i in ids if i in skipped})
         return results
+
+    def _log_reads(self, devices, results):
+        # one warning when a control's read starts to fail or fails another way, and one line when it works again
+        for device in devices:
+            device_id = device.get("id")
+            if device_id not in results or not device.get("status"):
+                continue
+            error = results[device_id]["error"]
+            self._logger.debug("Read control %r: exit %s, error %s", device_id, results[device_id]["exit"], error)
+            if error is None:
+                if self._read_errors.pop(device_id, None) is not None:
+                    self._logger.info("Control %r reads again", device_id)
+            elif self._read_errors.get(device_id) != error:
+                self._read_errors[device_id] = error
+                self._logger.warning("Could not read control %r: %s", device_id, error)
 
     def _reading(self, data):
         # one control as the editor would save it, answered as one status result. Given output, nothing runs or reads
@@ -239,7 +264,9 @@ class SystemCommandEditorPlugin(
         device = self._tokened(device, reads)
         device_id = device.get("id")
         entries = [{"group": device_id, "role": "choice", "value": value} for value in choices]
-        return self._check([device], reads, [device_id], entries)[device_id]
+        result = self._check([device], reads, [device_id], entries)[device_id]
+        self._logger.debug("Tested a reading of control %r: exit %s, error %s", device_id, result["exit"], result["error"])
+        return result
 
     def _reading_choices(self, device, given):
         # the choices a selector takes: exactly those given, else the saved choice commands of this control; none without an id
@@ -299,27 +326,35 @@ class SystemCommandEditorPlugin(
             None,
         )
         if entry is None or entry.get("run") is None:
+            self._logger.info("Refused to run %r: no saved command with that id runs through this plugin", action)
             flask.abort(404)
         spec = entry["run"]
         if not is_run_spec(spec):
+            self._logger.warning("Could not run %r: unsupported run kind", action)
             flask.abort(400, description="unsupported run kind")
         state = printer_state(self._printer)
         if condition_effect(entry.get("when"), state):
-            response = flask.jsonify(ok=False, error="Not available while the printer is {}".format(state))
-            response.status_code = 409
-            return response
+            return self._refused(action, "Not available while the printer is {}".format(state))
         if entry.get("group") and entry.get("when_control"):
             name, word = self._control_state(entry["group"])
             block = command_block(entry, state, word, name)
             if block:
-                response = flask.jsonify(ok=False, error=block["reason"])
-                response.status_code = 409
-                return response
+                return self._refused(action, block["reason"])
         if is_builtin_run(spec):
             output, error = run_builtin(spec, self._printer, octoprint.events.eventManager())
         else:
             output, error = run_with_timeout(spec, self._plugin_manager, call=carried(run_call))
+        if error is None:
+            self._logger.info("Ran %r", action)
+        else:
+            self._logger.warning("Could not run %r: %s", action, error)
         return flask.jsonify(ok=error is None, output=output, error=error)
+
+    def _refused(self, action, reason):
+        self._logger.info("Refused to run %r: %s", action, reason)
+        response = flask.jsonify(ok=False, error=reason)
+        response.status_code = 409
+        return response
 
     def _control_state(self, group):
         # the control's name and its state word from one live read; the word is None when unknown
@@ -370,8 +405,16 @@ class SystemCommandEditorPlugin(
 
     def on_after_startup(self):
         if self._settings.get_boolean(["presets_loaded"]):
+            self._logger.debug("An earlier start added the sample controls")
             return
-        threading.Thread(target=self._load_sample_presets, daemon=True).start()
+        self._logger.debug("Adding the sample controls in the background")
+        threading.Thread(target=self._first_start, daemon=True).start()
+
+    def _first_start(self):
+        try:
+            self._load_sample_presets()
+        except Exception:
+            self._logger.exception("Could not add the sample controls. The next start tries again")
 
     def _maintenance_env(self):
         import octoprint.settings
@@ -462,7 +505,9 @@ class SystemCommandEditorPlugin(
 
     def on_api_get(self, request):
         if not Permissions.SYSTEM.can():
+            self._logger.debug("Refused the menu's request: the user lacks the System permission")
             flask.abort(403)
+        self._logger.debug("Answering the menu's request")
         listed = self._action_entries()
         entries = {entry["action"]: entry for entry in listed}
         return flask.jsonify(
@@ -503,6 +548,7 @@ class SystemCommandEditorPlugin(
         return {key: commands[setting] for key, setting in CORE_COMMAND_SETTINGS.items() if commands.get(setting)}
 
     def on_settings_migrate(self, target, current):
+        self._logger.info("Bringing the settings from version %s to %s", "none" if current is None else current, target)
         if current is None or current < 2:
             self._convert_legacy_commands()
         if current is None or current < 3:

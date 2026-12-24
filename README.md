@@ -282,6 +282,21 @@ saved with the commands as two extra keys, `icon` and a divider's `name`, which 
 and headings of OctoPrint's built-in entries have nowhere to go in OctoPrint's own settings, so they are kept in
 the plugin's settings under `plugins.systemcommandeditor.core`.
 
+## What it logs
+
+The plugin writes to `octoprint.log`:
+
+- each command it runs itself, as `Ran '<id>'`, or `Could not run '<id>'` with the error the page shows. OctoPrint
+  runs shell commands and logs them itself
+- each command it refuses to run, with the reason
+- a control it cannot read, once until the error changes, and once when it reads again
+- its settings steps, its first-start changes and the conversion from 1.x
+
+To see every request and every read as well, set `octoprint.plugins.systemcommandeditor` to DEBUG under
+**Settings > Logging**. No restart is needed. The plugin never logs what a command runs or sends, or the text a read
+answers, since these can hold a password. The one exception is the state word in a refusal, such as
+`Not available while Lamp is off`.
+
 ## Upgrading from 1.x
 
 Versions before 2.0 kept a second copy of the commands in the plugin's own settings and copied it back over

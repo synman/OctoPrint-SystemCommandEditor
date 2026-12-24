@@ -2,13 +2,13 @@
 
 Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-guide.md](operators-guide.md). Install and upgrade: [install-guide.md](install-guide.md). Problems: [troubleshooting.md](troubleshooting.md). Overview: [README](../README.md).
 
-<!-- Proof key. Each fact that states a count, a state, a default or a limit names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py`, `presets.py` and `convert.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from release 2.1.0. -->
+<!-- Proof key. Each fact that states a count, a state, a default or a limit names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py`, `presets.py` and `convert.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from the code beside these docs. -->
 
 ## The menu and its parts
 
 | Term | Meaning |
 |---|---|
-| **SCE** | System Command Editor, this plugin. Plugin id `systemcommandeditor`.<!-- proof: `__plugin_name__` in `__init__.py:688`; entry point `systemcommandeditor` in pyproject.toml:24-25 --> |
+| **SCE** | System Command Editor, this plugin. Plugin id `systemcommandeditor`.<!-- proof: `__plugin_name__` in `__init__.py:734`; entry point `systemcommandeditor` in pyproject.toml:24-25 --> |
 | **System menu** | The menu behind the power icon in OctoPrint's navigation bar. SCE draws your icons, headings, controls and readouts in it.<!-- proof: README.md:4, 40-42; `#navbar_systemmenu` in menu.js:1200 --> |
 | **Settings page** | **Settings > Plugins > System Command Editor**, where you build the menu.<!-- proof: README.md:5 --> |
 | **Command** | One entry in the menu that does something when you click it. It is a shell command, a link, G-code or an MQTT publish. Stored in OctoPrint's `system.actions`.<!-- proof: settings.jinja2:388-450; README.md:279-280 --> |
@@ -16,11 +16,11 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 | **Built-in command** | OctoPrint's own Shutdown, Reboot, Restart and Restart in safe mode. Their name and what they run are set under **Settings > Server**. SCE lets you change their icon, heading, control and condition.<!-- proof: settings.jinja2:216-219; `CORE_COMMAND_SETTINGS` in `__init__.py:105-110`; editor.js:407 --> |
 | **Section** | A divider line in the menu, with an optional heading. Added with **Add section**.<!-- proof: settings.jinja2:344, 357-360 --> |
 | **Divider** | A section with no name: a plain line. In `system.actions` a section is an entry whose `action` is `divider`.<!-- proof: settings.jinja2:360; editor.js:8 --> |
-| **Heading** | The name shown above the commands that follow a section. A built-in command has its own **Heading above**; Shutdown's is **System** by default.<!-- proof: settings.jinja2:371-374; `__init__.py:162` --> |
-| **Plugin devices, Status, Maintenance** | Names of sections the presets create when they need one.<!-- proof: `PLUGIN_DIVIDER` in presets.py:891; `STATUS_SECTION` in `__init__.py:103`; `__init__.py:436` --> |
+| **Heading** | The name shown above the commands that follow a section. A built-in command has its own **Heading above**; Shutdown's is **System** by default.<!-- proof: settings.jinja2:371-374; `__init__.py:164` --> |
+| **Plugin devices, Status, Maintenance** | Names of sections the presets create when they need one.<!-- proof: `PLUGIN_DIVIDER` in presets.py:891; `STATUS_SECTION` in `__init__.py:103`; `__init__.py:479` --> |
 | **Icon** | A Font Awesome 6 icon class, such as `fa-solid fa-power-off`. The editor has an icon box with suggestions, a color picker and an invert button.<!-- proof: settings.jinja2:1-36 --> |
-| **Busy icon** | The icon a command shows while it runs. Default `fa-solid fa-spinner`.<!-- proof: `__init__.py:172`; settings.jinja2:156-163 --> |
-| **Success message** | An optional toast after a command finishes. Off by default. Background commands and failures always show a message.<!-- proof: `__init__.py:168`; settings.jinja2:151-154 --> |
+| **Busy icon** | The icon a command shows while it runs. Default `fa-solid fa-spinner`.<!-- proof: `__init__.py:174`; settings.jinja2:156-163 --> |
+| **Success message** | An optional toast after a command finishes. Off by default. Background commands and failures always show a message.<!-- proof: `__init__.py:170`; settings.jinja2:151-154 --> |
 
 ## Controls
 
@@ -46,7 +46,7 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 | **Kind** | The choice in the command editor: **Shell command**, **Link**, **G-code** or **MQTT publish**.<!-- proof: editor.js:689-694 --> |
 | **Shell command** | Runs in a shell as the user OctoPrint runs as.<!-- proof: settings.jinja2:446 --> |
 | **G-code** | One G-code line per line, sent to the printer in order. Needs an operational printer.<!-- proof: settings.jinja2:393; adapters.py:291-297 --> |
-| **MQTT publish** | Publishes a payload to a topic through the MQTT plugin. Offered only while that plugin is installed and enabled.<!-- proof: menu.js:786-790; `offers` in `__init__.py:199-202` --> |
+| **MQTT publish** | Publishes a payload to a topic through the MQTT plugin. Offered only while that plugin is installed and enabled.<!-- proof: menu.js:786-790; `offers` in `__init__.py:208-211` --> |
 | **Retained (MQTT)** | A broker keeps the last published message and sends it to new subscribers. SCE never sets the flag on a publish.<!-- proof: presets.py:590-592; `retained_publish` in convert.py:196 --> |
 | **Plugin call** | A command that calls another plugin instead of a shell: a helper, an API command or a method. It runs through that plugin.<!-- proof: adapters.py:4-8, 77-104; settings.jinja2:419 --> |
 | **Printer call / custom event** | Built-in kinds that run against OctoPrint itself: pause, resume, cancel, home, cool down, connect, disconnect, emergency stop, and firing a named event. They keep the kind they were saved with and show no Kind choice.<!-- proof: `PRINTER_CALLS` in adapters.py:278-287; `BUILTIN_RUN_KEYS` in adapters.py:257; editor.js:362 --> |
@@ -79,10 +79,10 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 | **Test** | The button that runs a shell status command from the editor. A shell status runs only on Test.<!-- proof: settings.jinja2:614; README.md:104-105 --> |
 | **Matches** | The line under **Off pattern** that shows what the patterns make of the reading: On, Off, Unknown, or what the exit code decides.<!-- proof: settings.jinja2:686; editor.js:698-711 --> |
 | **Shows as** | The line under **Format** that shows what the control would show.<!-- proof: settings.jinja2:638, 651 --> |
-| **Status timeout** | The seconds a status command or plugin read may run before it is stopped and the control shows Unknown. From 1 to 3600, default 10. Saved as `status_timeout`.<!-- proof: `__init__.py:171, 264-277`; settings.jinja2:174-179 --> |
-| **Live updates** | The System menu checks every control again on a timer while the menu is open. On by default. Saved as `live_updates`.<!-- proof: `__init__.py:169`; menu.js:1196-1208 --> |
-| **Live interval** | The seconds between live updates. From 1 to 3600, default 5. Saved as `live_interval`. It also paces the editor's refresh, which runs even with live updates off.<!-- proof: `__init__.py:170`; settings.jinja2:168, 171; editor.js:1713-1714 --> |
-| **Include in live updates** | A tick on a control with a read. Unticked saves `live: false`, and the control is skipped during live updates.<!-- proof: settings.jinja2:624; editor.js:1001, `__init__.py:221-223` --> |
+| **Status timeout** | The seconds a status command or plugin read may run before it is stopped and the control shows Unknown. From 1 to 3600, default 10. Saved as `status_timeout`.<!-- proof: `__init__.py:173, 291-304`; settings.jinja2:174-179 --> |
+| **Live updates** | The System menu checks every control again on a timer while the menu is open. On by default. Saved as `live_updates`.<!-- proof: `__init__.py:171`; menu.js:1196-1208 --> |
+| **Live interval** | The seconds between live updates. From 1 to 3600, default 5. Saved as `live_interval`. It also paces the editor's refresh, which runs even with live updates off.<!-- proof: `__init__.py:172`; settings.jinja2:168, 171; editor.js:1713-1714 --> |
+| **Include in live updates** | A tick on a control with a read. Unticked saves `live: false`, and the control is skipped during live updates.<!-- proof: settings.jinja2:624; editor.js:1001, `__init__.py:230-232` --> |
 
 ## Format
 
@@ -93,7 +93,7 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 | **`{value}`** | The token for a shell or MQTT readout's first line of output. A number is used only if the token has a format spec.<!-- proof: status.py:83-112 --> |
 | **Format spec** | The part after a colon in a token, such as `.1f`.<!-- proof: status.py:88-102 --> |
 | **Printer value names** | `state`, `progress`, `time_left`, `time_elapsed`, `file`, `z`, `temp_<item>` and `temp_<item>_target`.<!-- proof: `PRINTER_VALUE_KINDS` in `__init__.py:73-80`; adapters.py:380-398 --> |
-| **Temperature item** | One of OctoPrint's temperature items, such as `tool0`, `bed`, `chamber` or a plugin's item. The printer profile's heaters are listed even when the printer reports nothing for them.<!-- proof: `heater_items` in presets.py:633-655; `_heater_names` in `__init__.py:349-351` --> |
+| **Temperature item** | One of OctoPrint's temperature items, such as `tool0`, `bed`, `chamber` or a plugin's item. The printer profile's heaters are listed even when the printer reports nothing for them.<!-- proof: `heater_items` in presets.py:633-655; `_heater_names` in `__init__.py:384-386` --> |
 | **Dash** | The `–` shown for a value the printer does not report. A number format does not change it.<!-- proof: `DASH` in status.py:116 --> |
 | **Cannot use** | What the editor shows under Format when a field is refused.<!-- proof: editor.js:823-824 --> |
 
@@ -118,7 +118,7 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 | **Only show what this system has** | A filter in the Presets dialog. On when the dialog opens. It hides presets this system cannot use.<!-- proof: editor.js:1121, 1161; settings.jinja2:502 --> |
 | **Preset marker** | The `preset` key on a control or command that marks it as made by a preset, so the picker can track it. A rename makes it your own.<!-- proof: editor.js:1632-1636; `mark_presets` in presets.py:346-401 --> |
 | **Sample** | A preset the first start adds when this system supports it: Free disk, CPU temperature and Back up OctoPrint now.<!-- proof: presets.py:20, 48, 220 --> |
-| **First start** | The first time SCE runs. With no controls yet, it adds the samples, the host and OctoPrint switches, the Connection switch and available plugin switches.<!-- proof: `__init__.py:371-374, 402-442` --> |
+| **First start** | The first time SCE runs. With no controls yet, it adds the samples, the host and OctoPrint switches, the Connection switch and available plugin switches.<!-- proof: `__init__.py:406-417, 445-485` --> |
 | **Passwordless sudo** | Letting the OctoPrint user run `sudo` without a password. Some presets need it.<!-- proof: `SUDO_CHECK` in presets.py:141; README.md:274-275 --> |
 | **Webcam service** | A system service that streams a camera. Each known one is a switch preset.<!-- proof: `WEBCAM_SERVICES` in presets.py:786-798 --> |
 
@@ -126,21 +126,21 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 
 | Term | Meaning |
 |---|---|
-| **`system.actions`** | OctoPrint's own list of System menu commands, stored in `config.yaml`. SCE keeps no copy.<!-- proof: `__init__.py:149-151, 483-492`; README.md:279-280 --> |
+| **`system.actions`** | OctoPrint's own list of System menu commands, stored in `config.yaml`. SCE keeps no copy.<!-- proof: `__init__.py:149-151, 528-537`; README.md:279-280 --> |
 | **`config.yaml`** | OctoPrint's settings file. Holds `system.actions` and the plugin's settings.<!-- proof: README.md:279 --> |
-| **`plugins.systemcommandeditor`** | The plugin's settings in `config.yaml`: `core`, `devices`, `success_toast`, `live_updates`, `live_interval`, `status_timeout`, `busy_icon`, `presets_loaded`.<!-- proof: `get_settings_defaults` in `__init__.py:157-174` --> |
-| **`core` (settings)** | Icons, headings and control membership for OctoPrint's built-in commands.<!-- proof: `__init__.py:158-166`; README.md:282-283 --> |
-| **`devices` (settings)** | The list of controls.<!-- proof: `__init__.py:167` --> |
-| **Settings version** | The number that says which settings steps have run. Now 11.<!-- proof: `get_settings_version` in `__init__.py:176-177` --> |
-| **Settings step** | A change OctoPrint runs once for each version the saved settings are behind. Each logs a line when it changes something.<!-- proof: `on_settings_migrate` in `__init__.py:505-525` --> |
-| **Conversion (1.x to 2.0)** | The one-time merge of the plugin's old copy of the commands into `system.actions`.<!-- proof: `_convert_legacy_commands` in `__init__.py:609-637` --> |
-| **Backup file** | `pre-2.0-backup-<YYYYMMDD-HHMMSS>.yaml` in the plugin's data folder, written before the conversion. Holds `system_actions` and `plugin_actions`.<!-- proof: `__init__.py:642-651` --> |
-| **Plugin data folder** | `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: README.md:293; `get_plugin_data_folder` in `__init__.py:643` --> |
-| **`octoprint.log`** | OctoPrint's log. SCE writes its settings steps, first-start changes and conversion report there.<!-- proof: `self._logger.info` calls in `__init__.py` --> |
-| **System permission** | The OctoPrint permission the plugin's API requires.<!-- proof: `__init__.py:183-184, 464-465` --> |
-| **Settings permission** | The OctoPrint permission needed to test a reading, and for the editor to stage its changes for saving.<!-- proof: `__init__.py:189-190`; editor.js:1761 --> |
+| **`plugins.systemcommandeditor`** | The plugin's settings in `config.yaml`: `core`, `devices`, `success_toast`, `live_updates`, `live_interval`, `status_timeout`, `busy_icon`, `presets_loaded`.<!-- proof: `get_settings_defaults` in `__init__.py:159-176` --> |
+| **`core` (settings)** | Icons, headings and control membership for OctoPrint's built-in commands.<!-- proof: `__init__.py:160-168`; README.md:282-283 --> |
+| **`devices` (settings)** | The list of controls.<!-- proof: `__init__.py:169` --> |
+| **Settings version** | The number that says which settings steps have run. Now 11.<!-- proof: `get_settings_version` in `__init__.py:178-179` --> |
+| **Settings step** | A change OctoPrint runs once for each version the saved settings are behind. Each logs a line when it changes something.<!-- proof: `on_settings_migrate` in `__init__.py:550-571` --> |
+| **Conversion (1.x to 2.0)** | The one-time merge of the plugin's old copy of the commands into `system.actions`.<!-- proof: `_convert_legacy_commands` in `__init__.py:655-683` --> |
+| **Backup file** | `pre-2.0-backup-<YYYYMMDD-HHMMSS>.yaml` in the plugin's data folder, written before the conversion. Holds `system_actions` and `plugin_actions`.<!-- proof: `__init__.py:688-697` --> |
+| **Plugin data folder** | `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: README.md:293; `get_plugin_data_folder` in `__init__.py:689` --> |
+| **`octoprint.log`** | OctoPrint's log. SCE writes its settings steps, first-start changes, conversion report, runs and read faults there. See [What it logs](../README.md#what-it-logs).<!-- proof: `self._logger` calls in `__init__.py` --> |
+| **System permission** | The OctoPrint permission the plugin's API requires.<!-- proof: `__init__.py:189-191, 507-509` --> |
+| **Settings permission** | The OctoPrint permission needed to test a reading, and for the editor to stage its changes for saving.<!-- proof: `__init__.py:197-199`; editor.js:1761 --> |
 | **Plugin Manager** | OctoPrint's settings page to install and remove plugins. |
-| **Software Update** | OctoPrint's updater. SCE registers as a `github_release` for `synman/OctoPrint-SystemCommandEditor`.<!-- proof: `get_update_information` in `__init__.py:674-685` --> |
+| **Software Update** | OctoPrint's updater. SCE registers as a `github_release` for `synman/OctoPrint-SystemCommandEditor`.<!-- proof: `get_update_information` in `__init__.py:720-731` --> |
 
 ## Other plugins named in the docs
 

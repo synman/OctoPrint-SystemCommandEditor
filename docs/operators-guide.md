@@ -4,13 +4,13 @@ How to build and use controls, readouts, links and sections in the OctoPrint Sys
 Install it first: [install-guide.md](install-guide.md). Terms are in the [glossary](glossary.md).
 When something goes wrong: [troubleshooting.md](troubleshooting.md). Overview and reference: [README](../README.md).
 
-<!-- Proof key. Each fact below names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py`, `presets.py` and `convert.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from release 2.1.0. -->
+<!-- Proof key. Each fact below names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py`, `presets.py` and `convert.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from the code beside these docs. -->
 
 ## Where things are
 
 | Place | What you do there |
 |---|---|
-| **Settings > Plugins > System Command Editor** | Build and edit everything.<!-- proof: README.md:5, `__plugin_name__` in `__init__.py:688` --> |
+| **Settings > Plugins > System Command Editor** | Build and edit everything.<!-- proof: README.md:5, `__plugin_name__` in `__init__.py:734` --> |
 | The power icon in the navigation bar | The System menu. It shows your commands, controls and readouts.<!-- proof: README.md:4, `#navbar_systemmenu` in `menu.js:1200` --> |
 
 Changes take effect when you click **Save** in the settings dialog.<!-- proof: settings.jinja2:145 -->
@@ -27,10 +27,10 @@ From top to bottom<!-- proof: settings.jinja2:142-345 -->:
 
    | Option | Default |
    |---|---|
-   | Show a success message when a command finishes | off<!-- proof: `__init__.py:168` --> |
-   | Busy icon | `fa-solid fa-spinner`<!-- proof: `__init__.py:172` --> |
-   | Update control states and readouts while the System menu is open, every N seconds | on, 5 seconds<!-- proof: `__init__.py:169-170` --> |
-   | Stop a status command after N seconds | 10 seconds<!-- proof: `__init__.py:171` --> |
+   | Show a success message when a command finishes | off<!-- proof: `__init__.py:170` --> |
+   | Busy icon | `fa-solid fa-spinner`<!-- proof: `__init__.py:174` --> |
+   | Update control states and readouts while the System menu is open, every N seconds | on, 5 seconds<!-- proof: `__init__.py:171-172` --> |
+   | Stop a status command after N seconds | 10 seconds<!-- proof: `__init__.py:173` --> |
 
 2. **Controls.** One row per control. A control holds a state and the commands that drive it. The buttons below the list are **Add control** and **Add from presets**.<!-- proof: settings.jinja2:183-213 -->
 3. **Built-in commands.** OctoPrint's own Shutdown, Reboot and Restart entries. This block shows only when OctoPrint has such commands set. What they run is set under **Server**, not here.<!-- proof: settings.jinja2:215-219, README.md:37-39 -->
@@ -53,7 +53,7 @@ A link is not a control type. It is a kind of command. See [Open a web page](#op
 
 ### The four command kinds
 
-The **Kind** box in the command editor offers Shell command, Link, G-code and MQTT publish. MQTT publish is offered only when the MQTT plugin is installed and enabled.<!-- proof: editor.js:689-694, `offers` in `__init__.py:199-202`; README.md:64-70 -->
+The **Kind** box in the command editor offers Shell command, Link, G-code and MQTT publish. MQTT publish is offered only when the MQTT plugin is installed and enabled.<!-- proof: editor.js:689-694, `offers` in `__init__.py:208-211`; README.md:64-70 -->
 
 ## Add a smart-plug printer power switch
 
@@ -139,7 +139,7 @@ The menu shows the first line of the output.<!-- proof: status.py:54-56 -->
 
 ## Add a readout: chamber temperature over MQTT
 
-You need the MQTT plugin installed and enabled, and a topic that carries the chamber temperature. The **MQTT topic** pick appears under **Source** only while the plugin is installed and enabled. A control already set to MQTT keeps the pick.<!-- proof: `sourcePick.choices` in menu.js:519-525, `offers` in `__init__.py:199-202` -->
+You need the MQTT plugin installed and enabled, and a topic that carries the chamber temperature. The **MQTT topic** pick appears under **Source** only while the plugin is installed and enabled. A control already set to MQTT keeps the pick.<!-- proof: `sourcePick.choices` in menu.js:519-525, `offers` in `__init__.py:208-211` -->
 
 1. Under Controls, click **Add control**.
 2. **Type**: Readout. **Name**: `Chamber temperature`.
@@ -147,7 +147,7 @@ You need the MQTT plugin installed and enabled, and a topic that carries the cha
 4. **State topic**: the topic that carries the value. The box needs a topic before you can click **Done**.<!-- proof: editor.js:842-846 -->
 5. **JSON field**: optional. If the payload is a JSON object, type the name of the field to show. A payload that is not a JSON object is used as it is.<!-- proof: adapters.py:166-174; settings.jinja2:589-594 -->
 6. **Format**: for example `{value:.1f} °C`.
-7. **Include in live updates** is ticked by default. Untick it to leave this readout out of live updates.<!-- proof: editor.js:761; `_status` in `__init__.py:221-223` -->
+7. **Include in live updates** is ticked by default. Untick it to leave this readout out of live updates.<!-- proof: editor.js:761; `_status` in `__init__.py:230-232` -->
 8. Read **Reads now** under the Source box. The topic is read when the editor opens. It is read again when you leave the State topic or JSON field box after typing in it. While the control is ticked for live updates, it is read again every live updates interval while the editor stays open.<!-- proof: README.md:104-109; editor.js:772-777, 1714 -->
 9. Click **Done**, then **Save**.
 
@@ -232,7 +232,7 @@ A link command opens a page in a new tab. Nothing is sent to OctoPrint.
 
 **Run now** is not offered for a link.<!-- proof: editor.js:599 -->
 
-If a snapshot URL is set in OctoPrint's webcam settings, **Add from presets** also offers a **Webcam snapshot** link.<!-- proof: `_snapshot_url` in `__init__.py:363-369`; presets.py:776-780 -->
+If a snapshot URL is set in OctoPrint's webcam settings, **Add from presets** also offers a **Webcam snapshot** link.<!-- proof: `_snapshot_url` in `__init__.py:398-404`; presets.py:776-780 -->
 
 ## Sections and headings
 
@@ -243,7 +243,7 @@ A section is a divider line in the menu with an optional heading above the comma
 3. Click **Done**, then **Save**.
 4. Move the commands under the new section. See [Reorder](#reorder-sections-controls-and-commands).
 
-The presets use the section names **Status** (readouts), **Maintenance** and **Plugin devices**. If a section with that name does not exist, the preset makes it at the end of the list.<!-- proof: editor.js:1225-1237, 1324; `__init__.py:436`; presets.py:891 -->
+The presets use the section names **Status** (readouts), **Maintenance** and **Plugin devices**. If a section with that name does not exist, the preset makes it at the end of the list.<!-- proof: editor.js:1225-1237, 1324; `__init__.py:479`; presets.py:891 -->
 
 A built-in command can have a heading too. See [Built-in commands](#built-in-commands).
 
@@ -287,7 +287,7 @@ A command that belongs to a control can also depend on the control's state.
 - A state that is unknown never blocks a command. Matching ignores upper and lower case.<!-- proof: adapters.py:233-234, 243-244 -->
 - A built-in OctoPrint command is never judged by its control's state.<!-- proof: settings.jinja2:72 shows the block only when the command is not built in; menu.js:47-52 -->
 
-If you run a limited command anyway, the server refuses it and gives the same reason.<!-- proof: `_run` in `__init__.py:306-317` -->
+If you run a limited command anyway, the server refuses it and gives the same reason. `octoprint.log` names the command and the reason.<!-- proof: `_run` and `_refused` in `__init__.py:335-357` -->
 
 The presets set limits only where the command cannot work in that state. Examples: Pause runs only while printing, Resume only while paused, Home on the Printer control does not run while printing, and Better Grbl Support's Home runs only while the control reads Idle or Alarm.<!-- proof: presets.py:710-716, 725-726, 561-562 -->
 
@@ -309,15 +309,15 @@ Other command options in the same editor: **Run in the background** (the menu do
 With live updates on, the System menu checks the state of every control again on a timer while the menu is open.<!-- proof: menu.js:1196-1208 -->
 
 - Set it under **Update control states and readouts while the System menu is open, every N seconds**.
-- The interval is from 1 to 3600 seconds. The default is 5.<!-- proof: settings.jinja2:168; `__init__.py:170`; menu.js:1198 -->
-- Live updates is on by default.<!-- proof: `__init__.py:169` -->
+- The interval is from 1 to 3600 seconds. The default is 5.<!-- proof: settings.jinja2:168; `__init__.py:172`; menu.js:1198 -->
+- Live updates is on by default.<!-- proof: `__init__.py:171` -->
 - The menu also checks every control once when you open it.<!-- proof: menu.js:1590-1592 -->
 - A check does not start while the last one is still running.<!-- proof: menu.js:1205 -->
 - Each update runs every status command on the OctoPrint server.<!-- proof: README.md:166-170; menu.js:1206 -->
-- A control saved with live off is skipped during live updates. Untick **Include in live updates** in the control's editor to do this.<!-- proof: `__init__.py:221-223`; menu.js:1210-1212 -->
+- A control saved with live off is skipped during live updates. Untick **Include in live updates** in the control's editor to do this.<!-- proof: `__init__.py:230-232`; menu.js:1210-1212 -->
 - The same interval also paces the editors' refresh of printer values and plugin reads. That refresh runs even with live updates off, so the interval box stays editable then.<!-- proof: settings.jinja2:171; editor.js:1713-1714 -->
 
-**Stop a status command after N seconds** is the time limit for a status command or plugin read. It is from 1 to 3600 seconds and 10 by default. A command that takes longer shows Unknown.<!-- proof: settings.jinja2:179; `_status_timeout` in `__init__.py:264-277`; `run_status` in status.py:21-38 -->
+**Stop a status command after N seconds** is the time limit for a status command or plugin read. It is from 1 to 3600 seconds and 10 by default. A command that takes longer shows Unknown.<!-- proof: settings.jinja2:179; `_status_timeout` in `__init__.py:291-304`; `run_status` in status.py:21-38 -->
 
 The editor waits 300 ms after you type before it reads a control again.<!-- proof: editor.js:317 -->
 
@@ -329,19 +329,19 @@ OctoPrint's own Shutdown, Reboot, Restart and Restart in safe mode commands show
 2. Change **Icon**, **Heading above**, **Control** and **Role**, or the condition. The command's name is shown but cannot be changed, and what it runs is not shown here.<!-- proof: settings.jinja2:365-377, 367-369 -->
 3. Click **Done**, then **Save**.
 
-Out of the box, Shutdown has the heading **System**. All four have icons.<!-- proof: `get_settings_defaults` in `__init__.py:161-166` -->
+Out of the box, Shutdown has the heading **System**. All four have icons.<!-- proof: `get_settings_defaults` in `__init__.py:163-168` -->
 
-On first start with no controls, SCE groups them into two switches: one named after the host with Reboot (role Restart) and Shutdown (role Off), and an **OctoPrint** switch with Restart and Restart in safe mode. The presets dialog adds or removes these two.<!-- proof: presets.py:110-130; `_skin_system_entries` in `__init__.py:387-400`; editor.js:1301-1310 -->
+On first start with no controls, SCE groups them into two switches: one named after the host with Reboot (role Restart) and Shutdown (role Off), and an **OctoPrint** switch with Restart and Restart in safe mode. The presets dialog adds or removes these two.<!-- proof: presets.py:110-130; `_skin_system_entries` in `__init__.py:430-443`; editor.js:1301-1310 -->
 
 A built-in command that is on a control cannot share it with a custom command.<!-- proof: editor.js:478-482 -->
 
 ## Backups of your commands
 
-SCE stores your commands in OctoPrint's own `system.actions` setting in `config.yaml`. It keeps no copy of its own.<!-- proof: `__init__.py:149-151, 483-492` --> Controls and the options are saved in the plugin's settings in the same file, under `plugins.systemcommandeditor`.<!-- proof: `get_settings_defaults` in `__init__.py:160-174`; README.md:282-283 -->
+SCE stores your commands in OctoPrint's own `system.actions` setting in `config.yaml`. It keeps no copy of its own.<!-- proof: `__init__.py:149-151, 528-537` --> Controls and the options are saved in the plugin's settings in the same file, under `plugins.systemcommandeditor`.<!-- proof: `get_settings_defaults` in `__init__.py:162-176`; README.md:282-283 -->
 
 SCE makes one backup automatically: a file written once when you upgrade from 1.x. See the [install guide](install-guide.md#upgrade-from-1x).
 
-To back up your menu in any other case, copy `config.yaml` before you make big changes. SCE does not do it for you.<!-- proof: `_backup` is called only from `_convert_legacy_commands`, `__init__.py:613, 639-655` -->
+To back up your menu in any other case, copy `config.yaml` before you make big changes. SCE does not do it for you.<!-- proof: `_backup` is called only from `_convert_legacy_commands`, `__init__.py:659, 685-701` -->
 
 ## Add from presets: what is offered
 
@@ -369,9 +369,9 @@ Notes:
 
 ## First start
 
-When SCE starts for the first time and there are no controls yet, it adds the OctoPrint Connection switch, the host and OctoPrint switches, the readouts that this system supports (Free disk and CPU temperature when they work), the maintenance commands it detects (Back up OctoPrint now when OctoPrint's own command is found), and each plugin or webcam switch that is not marked unavailable.<!-- proof: `_load_sample_presets` in `__init__.py:402-442`; `first_start_presets` in presets.py:1068-1084; `sample` flags in presets.py:20, 48, 220 -->
+When SCE starts for the first time and there are no controls yet, it adds the OctoPrint Connection switch, the host and OctoPrint switches, the readouts that this system supports (Free disk and CPU temperature when they work), the maintenance commands it detects (Back up OctoPrint now when OctoPrint's own command is found), and each plugin or webcam switch that is not marked unavailable.<!-- proof: `_load_sample_presets` in `__init__.py:445-485`; `first_start_presets` in presets.py:1068-1084; `sample` flags in presets.py:20, 48, 220 -->
 
-This runs once.<!-- proof: `presets_loaded` in `__init__.py:173, 372-374, 441` -->
+This runs once.<!-- proof: `presets_loaded` in `__init__.py:175, 407-411, 484` -->
 
 ## For plugin authors: the `state_values` helper
 

@@ -2,13 +2,13 @@
 
 Symptom, cause and fix for System Command Editor (SCE) 2.1.0. Terms are in the [glossary](glossary.md). Daily use: [operators-guide.md](operators-guide.md). Install and upgrade: [install-guide.md](install-guide.md). Overview: [README](../README.md).
 
-<!-- Proof key. Each fact names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py` and `presets.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from release 2.1.0. Only symptoms that the code can produce are listed. -->
+<!-- Proof key. Each fact names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py` and `presets.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from the code beside these docs. Only symptoms that the code can produce are listed. -->
 
 ## First, collect
 
-- `octoprint.log`, in OctoPrint's `logs` folder. SCE logs its settings steps, its first-start changes and its conversion there.<!-- proof: `self._logger.info` calls in `__init__.py:409, 438, 461, 533-637` -->
+- `octoprint.log`, in OctoPrint's `logs` folder. SCE logs its settings steps, its first-start changes and its conversion there. It also logs each command it runs or refuses, with the reason, and each control it cannot read. For every request and read, set `octoprint.plugins.systemcommandeditor` to DEBUG under **Settings > Logging**. No restart is needed.<!-- proof: `self._logger` calls in `__init__.py`; README.md, What it logs -->
 - The **Reads now** and **Matches** lines in the control editor. They show what the menu would show.<!-- proof: README.md:111-112; settings.jinja2:609-612, 686 -->
-- The browser's developer console, for a menu that looks wrong. SCE's menu code runs in the browser.<!-- proof: `get_assets` in `__init__.py:663-672` -->
+- The browser's developer console, for a menu that looks wrong. SCE's menu code runs in the browser.<!-- proof: `get_assets` in `__init__.py:709-718` -->
 
 ## A row shows "Unknown"
 
@@ -16,12 +16,14 @@ The menu shows **Unknown** when a check ran and failed, or matched nothing.<!-- 
 
 Possible causes, in the order to check:
 
-1. **The status command took too long.** It is stopped after the status timeout, and the result is "timeout". Fix: raise **Stop a status command after N seconds** (1 to 3600, default 10), or make the command faster.<!-- proof: status.py:34-37; `_status_timeout` in `__init__.py:264-277`; settings.jinja2:179 -->
+1. **The status command took too long.** It is stopped after the status timeout, and the result is "timeout". Fix: raise **Stop a status command after N seconds** (1 to 3600, default 10), or make the command faster.<!-- proof: status.py:34-37; `_status_timeout` in `__init__.py:291-304`; settings.jinja2:179 -->
 2. **A plugin read took too long.** The error is "timed out". Same fix.<!-- proof: `run_with_timeout` in adapters.py:119-130 -->
 3. **A switch's patterns matched nothing.** With at least one pattern set and no match, the state is unknown. Fix: open the control, click **Test**, and read **Matches**. It says "Neither: the menu shows Unknown". Adjust the **On pattern** and **Off pattern**. The patterns are regular expressions checked with a search, so `ON` also matches `STATION`. Use `^ON$` for a whole word.<!-- proof: status.py:216-223; editor.js:702 -->
 4. **A pattern is not a valid regular expression.** The state is unknown.<!-- proof: status.py:220-221 -->
 5. **A selector's output is not one of its choices' values.** The whole output, trimmed, must equal a choice's value.<!-- proof: status.py:47-49 -->
 6. **The read returned an error**, such as a plugin that is missing. See the error table below.
+
+Causes 1, 2 and 6 also leave one line in `octoprint.log`: "Could not read control '<id>': <error>". It comes back only when the error changes, and "reads again" follows when the control works.<!-- proof: `_log_reads` in `__init__.py:240-253` -->
 
 Where the row shows it:
 
@@ -53,11 +55,11 @@ A **Printer values** read is also never run by the choice read, so a choice comm
 ## "Could not read" in the editor
 
 **Cause:** the editor's reading request failed. The editor shows the text "Could not read".<!-- proof: editor.js:300, 309 -->
-**Fix:** check that you are logged in, and that your user has the System and Settings permissions. Testing a reading needs both.<!-- proof: `__init__.py:182-190` --> If the request still fails, check `octoprint.log`.
+**Fix:** check that you are logged in, and that your user has the System and Settings permissions. Testing a reading needs both.<!-- proof: `__init__.py:188-199` --> If the request still fails, check `octoprint.log`.
 
 ## A 403 on the plugin's calls
 
-**Cause:** every call to the plugin's API needs OctoPrint's System permission, and a reading test needs the Settings permission as well. Without it the server answers 403.<!-- proof: `on_api_command` in `__init__.py:182-190`; `on_api_get` in `__init__.py:463-465` -->
+**Cause:** every call to the plugin's API needs OctoPrint's System permission, and a reading test needs the Settings permission as well. Without it the server answers 403.<!-- proof: `on_api_command` in `__init__.py:188-199`; `on_api_get` in `__init__.py:506-509` -->
 **Fix:** give the user the permission, or log in as a user who has it.
 
 A user without the System permission also cannot run a command from the menu. The click does nothing.<!-- proof: `_runGated` in menu.js:1112-1116 -->
@@ -83,7 +85,7 @@ These are the exact texts the code produces. The first column is what you read.
 | `Unknown printer call <name>` | toast | a command names a printer call SCE does not know | recreate it from a preset<!-- proof: adapters.py:301-303 --> |
 | `Unknown printer read <name>` | Reads now | a control names a printer read SCE does not know | pick **Printer values**<!-- proof: adapters.py:420 --> |
 | `Unknown temperature field <name>` | Reads now | a temperature read names a field other than `actual` or `target` | pick **Printer values**<!-- proof: adapters.py:352, 411-413 --> |
-| `Not available while the printer is <state>` | toast | a printer-state limit refused the command | wait for another printer state<!-- proof: `_run` in `__init__.py:307-310` --> |
+| `Not available while the printer is <state>` | toast | a printer-state limit refused the command | wait for another printer state<!-- proof: `_run` in `__init__.py:336-337` --> |
 | `Only available while <states>` or `Not available while <states>` | tooltip on a grayed-out row | a printer-state limit | wait, or change the limit<!-- proof: menu.js:1040-1043; adapters.py:223-227 --> |
 | `Not available while <control> is <state>` | tooltip on a grayed-out row | a control-state limit | wait for the control to change, or change the limit<!-- proof: adapters.py:246-247; menu.js:79 --> |
 
@@ -96,7 +98,7 @@ These are the exact texts the code produces. The first column is what you read.
 
 To hide the failure for a command that is allowed to fail, tick **Ignore errors**.<!-- proof: menu.js:1147-1150, 1163-1166; settings.jinja2:475 -->
 
-If the toast has no detail line and the command is a plugin call, the server answered 404 or 400 and the toast carries no message. Causes: the command is not saved yet, or its run is not a kind SCE can run. Save, then try again.<!-- proof: `_run` in `__init__.py:301-305`; menu.js:1191 -->
+If the toast has no detail line and the command is a plugin call, the server answered 404 or 400 and the toast carries no message. Causes: the command is not saved yet, or its run is not a kind SCE can run. `octoprint.log` says which: "no saved command with that id" or "unsupported run kind". Save, then try again.<!-- proof: `_run` in `__init__.py:328-334`; menu.js:1191 -->
 
 ## A command asks for my password
 
@@ -177,7 +179,7 @@ The menu row stays blank until the Format is fixed.<!-- proof: `_values_text` in
 
 ## The **MQTT topic** or **MQTT publish** choice is missing
 
-**Cause:** these appear only while the MQTT plugin is installed and enabled. A control or command already saved with MQTT keeps its pick.<!-- proof: `offers` in `__init__.py:199-202`; menu.js:519-525, 786-790 -->
+**Cause:** these appear only while the MQTT plugin is installed and enabled. A control or command already saved with MQTT keeps its pick.<!-- proof: `offers` in `__init__.py:208-211`; menu.js:519-525, 786-790 -->
 **Fix:** install and enable the MQTT plugin, then reopen the editor.
 
 ## **Printer values** is not in the Source box
@@ -204,24 +206,24 @@ If the control is a plugin read and the plugin has no `state_values` helper, the
 ## Live updates make a TP-Link plug reset
 
 **Cause:** TP-Link Smartplug before 2.0.4 opens a new connection for every read. An HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:328-329; not checked in code -->
-**Fix:** update TP-Link Smartplug to 2.0.4 or later. Or untick **Include in live updates** on the plug's control.<!-- proof: `_status` in `__init__.py:221-223` -->
+**Fix:** update TP-Link Smartplug to 2.0.4 or later. Or untick **Include in live updates** on the plug's control.<!-- proof: `_status` in `__init__.py:230-232` -->
 
 ## The menu feels slow, or the server is busy
 
 **Cause:** each live update runs every status command on the OctoPrint server. A new update does not start while the last one is still running.<!-- proof: README.md:169-170; menu.js:1205-1206 -->
-**Fix:** raise the interval (up to 3600 seconds), untick **Include in live updates** on slow controls, or turn live updates off in the options.<!-- proof: settings.jinja2:166-171; `__init__.py:221-223` -->
+**Fix:** raise the interval (up to 3600 seconds), untick **Include in live updates** on slow controls, or turn live updates off in the options.<!-- proof: settings.jinja2:166-171; `__init__.py:230-232` -->
 
 ## The log says "Not converting system commands"
 
-**Symptom:** after an upgrade from 1.x, `octoprint.log` says "Not converting system commands: the result would hold fewer commands than system.actions".<!-- proof: `__init__.py:617-622` -->
+**Symptom:** after an upgrade from 1.x, `octoprint.log` says "Not converting system commands: the result would hold fewer commands than system.actions".<!-- proof: `__init__.py:663-668` -->
 
-**Cause:** the merged list would have been shorter than what OctoPrint already has, so SCE wrote nothing. The plugin's old copy is left in place.<!-- proof: `__init__.py:617-623` -->
-**Fix:** your existing commands are untouched. The backup file is in the plugin's data folder, `data/systemcommandeditor/` in OctoPrint's base folder, named `pre-2.0-backup-<date>.yaml`. It holds the two lists, `system_actions` and `plugin_actions`. Re-create what you need from it.<!-- proof: `__init__.py:613, 642-651`; README.md:293 --> See the [install guide](install-guide.md#upgrade-from-1x).
+**Cause:** the merged list would have been shorter than what OctoPrint already has, so SCE wrote nothing. The plugin's old copy is left in place.<!-- proof: `__init__.py:663-669` -->
+**Fix:** your existing commands are untouched. The backup file is in the plugin's data folder, `data/systemcommandeditor/` in OctoPrint's base folder, named `pre-2.0-backup-<date>.yaml`. It holds the two lists, `system_actions` and `plugin_actions`. Re-create what you need from it.<!-- proof: `__init__.py:659, 688-697`; README.md:293 --> See the [install guide](install-guide.md#upgrade-from-1x).
 
 ## The log says "Could not save a backup"
 
-**Symptom:** `octoprint.log` says "Could not save a backup of the system commands to <path>".<!-- proof: `__init__.py:655` -->
+**Symptom:** `octoprint.log` says "Could not save a backup of the system commands to <path>".<!-- proof: `__init__.py:701` -->
 **Cause:** the backup file could not be written, for example because the folder is not writable.
-**Fix:** none needed for the conversion: it went on without the backup.<!-- proof: `__init__.py:654-655`, then `_convert_legacy_commands` continues at `__init__.py:615` --> Copy `config.yaml` by hand before you edit more.
+**Fix:** none needed for the conversion: it went on without the backup.<!-- proof: `__init__.py:700-701`, then `_convert_legacy_commands` continues at `__init__.py:661` --> Copy `config.yaml` by hand before you edit more.
 
 <!-- Keeping this current: Add an entry when a fix lands whose symptom a user can hit. Re-check every text in the tables against `adapters.py`, `status.py`, `__init__.py`, `static/js/systemcommandeditor.js`, `static/js/systemcommandeditor_menu.js` and `templates/systemcommandeditor_settings.jinja2` when any of them change. Re-check line numbers in each `<!— proof: ... —>` after any edit to those files. -->

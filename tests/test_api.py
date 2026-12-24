@@ -252,7 +252,7 @@ def test_startup_loads_presets_in_background_until_done(monkeypatch):
     plugin = make_plugin()
 
     plugin.on_after_startup()
-    assert started == [(plugin._load_sample_presets, True)]
+    assert started == [(plugin._first_start, True)]
 
     plugin._settings.config["plugins"]["systemcommandeditor"]["presets_loaded"] = True
     plugin.on_after_startup()
@@ -1589,3 +1589,158 @@ def test_reading_nameless_selector_has_no_saved_choices(monkeypatch):
     with request_context():
         body = plugin.on_api_command("reading", {"device": {"type": "selector"}, "output": "fast"}).get_json()
     assert body["state"] == "unknown"
+
+
+# --- what goes to octoprint.log ---
+
+SECRET = "hunter2"
+
+
+def logged(caplog):
+    lines = [(record.levelname, record.getMessage()) for record in caplog.records if record.name == "test"]
+    caplog.clear()
+    return lines
+
+
+def run_logged(monkeypatch, caplog, action="boot", **given):
+    allow(monkeypatch)
+    plugin = make_plugin(**given)
+    with caplog.at_level(logging.INFO, logger="test"), request_context():
+        try:
+            plugin.on_api_command("run", {"action": action})
+        except (NotFound, BadRequest):
+            pass
+    return logged(caplog)
+
+
+def test_a_run_logs_its_command_and_never_what_it_sends_or_answers(monkeypatch, caplog):
+    entry = run_entry(run={"plugin": "p", "helper": "boot", "args": {"password": SECRET}})
+    plugins = {"p": helper_plugin(lambda password: "token " + password)}
+    assert run_logged(monkeypatch, caplog, system_actions=[entry], plugins=plugins) == [("INFO", "Ran 'boot'")]
+
+
+def test_a_failed_run_logs_the_error_the_page_shows(monkeypatch, caplog):
+    def boot():
+        raise RuntimeError("boom")
+
+    lines = run_logged(monkeypatch, caplog, system_actions=[run_entry()], plugins={"p": helper_plugin(boot)})
+    assert lines == [("WARNING", "Could not run 'boot': p: RuntimeError: boom")]
+
+
+def test_a_run_that_is_refused_logs_why(monkeypatch, caplog):
+    when = {"mode": "never", "states": ["printing"], "effect": "hide"}
+    lines = run_logged(monkeypatch, caplog, system_actions=[run_entry(when=when)], printer=FakePrinter(printing=True))
+    assert lines == [("INFO", "Refused to run 'boot': Not available while the printer is printing")]
+
+
+def test_a_run_the_control_refuses_logs_why(monkeypatch, caplog):
+    entry = run_entry(group="d", when_control={"mode": "never", "states": ["off"], "effect": "disable"})
+    devices = [{"id": "d", "name": "Lamp", "type": "switch", "status": "echo off", "off_pattern": "^off$"}]
+    lines = run_logged(monkeypatch, caplog, system_actions=[entry], devices=devices)
+    assert lines == [("INFO", "Refused to run 'boot': Not available while Lamp is off")]
+
+
+def test_a_run_of_an_unknown_id_logs_it_on_one_line(monkeypatch, caplog):
+    lines = run_logged(monkeypatch, caplog, action="x\nINFO - fake", system_actions=[run_entry()])
+    assert lines == [("INFO", r"Refused to run 'x\nINFO - fake': no saved command with that id runs through this plugin")]
+
+
+def test_a_run_of_an_unknown_kind_logs_it(monkeypatch, caplog):
+    lines = run_logged(monkeypatch, caplog, system_actions=[run_entry(run={"helper": "boot"})])
+    assert lines == [("WARNING", "Could not run 'boot': unsupported run kind")]
+
+
+def test_a_control_that_cannot_be_read_is_logged_once_until_it_changes(monkeypatch, caplog):
+    allow(monkeypatch)
+    answers = iter([(None, "", "timeout"), (None, "", "timeout"), (None, "", "gone"), (0, SECRET, None), (0, SECRET, None),
+                    (None, "", "gone")])
+    monkeypatch.setattr(plugin_module, "run_status", lambda command, timeout: next(answers))
+    plugin = make_plugin(devices=[{"id": "d", "type": "readout", "status": "cat " + SECRET}, {"id": "bare", "type": "switch"}])
+    seen = []
+    with caplog.at_level(logging.INFO, logger="test"), request_context():
+        for _ in range(6):
+            plugin.on_api_command("status", {"ids": ["d", "bare", "not saved"], "live": True})
+            seen.append(logged(caplog))
+    assert seen == [
+        [("WARNING", "Could not read control 'd': timeout")],
+        [],
+        [("WARNING", "Could not read control 'd': gone")],
+        [("INFO", "Control 'd' reads again")],
+        [],
+        [("WARNING", "Could not read control 'd': gone")],
+    ]
+
+
+def test_debug_names_each_request_and_read_and_never_a_command_or_its_output(monkeypatch, caplog):
+    allow(monkeypatch)
+    monkeypatch.setattr(Permissions.SETTINGS, "can", lambda: True)
+    device = {"id": "d", "type": "readout", "status": "echo " + SECRET}
+    # a control with nothing to read, and one the page did not ask for, leave no line
+    others = [{"id": "bare", "type": "switch"}, {"id": "not asked", "type": "readout", "status": "echo x"}]
+    plugin = make_plugin(devices=[device] + others)
+    with caplog.at_level(logging.DEBUG, logger="test"), request_context():
+        plugin.on_api_get(None)
+        plugin.on_api_command("status", {"ids": ["d", "bare"]})
+        plugin.on_api_command("reading", {"device": device})
+    assert logged(caplog) == [
+        ("DEBUG", "Answering the menu's request"),
+        ("DEBUG", "Answering a status request"),
+        ("DEBUG", "Read control 'd': exit 0, error None"),
+        ("DEBUG", "Answering a reading request"),
+        ("DEBUG", "Tested a reading of control 'd': exit 0, error None"),
+    ]
+
+
+def test_debug_says_which_permission_a_refused_request_lacked(monkeypatch, caplog):
+    plugin = make_plugin()
+    with caplog.at_level(logging.DEBUG, logger="test"), request_context():
+        deny(monkeypatch)
+        with pytest.raises(Forbidden):
+            plugin.on_api_get(None)
+        with pytest.raises(Forbidden):
+            plugin.on_api_command("status", {"ids": []})
+        allow(monkeypatch)
+        monkeypatch.setattr(Permissions.SETTINGS, "can", lambda: False)
+        with pytest.raises(Forbidden):
+            plugin.on_api_command("reading", {"device": {}})
+    assert logged(caplog) == [
+        ("DEBUG", "Refused the menu's request: the user lacks the System permission"),
+        ("DEBUG", "Refused a status request: the user lacks the System permission"),
+        ("DEBUG", "Answering a reading request"),
+        ("DEBUG", "Refused a reading request: the user lacks the Settings permission"),
+    ]
+
+
+def test_startup_logs_whether_it_adds_the_sample_controls(monkeypatch, caplog):
+    monkeypatch.setattr(plugin_module.threading, "Thread", lambda target, daemon: types.SimpleNamespace(start=lambda: None))
+    plugin = make_plugin()
+    with caplog.at_level(logging.DEBUG, logger="test"):
+        plugin.on_after_startup()
+        plugin._settings.config["plugins"]["systemcommandeditor"]["presets_loaded"] = True
+        plugin.on_after_startup()
+    assert logged(caplog) == [("DEBUG", "Adding the sample controls in the background"),
+                              ("DEBUG", "An earlier start added the sample controls")]
+
+
+def test_a_first_start_that_fails_is_logged_and_tried_again(caplog):
+    plugin = make_plugin()
+
+    def broken():
+        raise RuntimeError("no disk")
+
+    plugin._load_sample_presets = broken
+    plugin._first_start()
+    (record,) = [record for record in caplog.records if record.name == "test"]
+    assert record.levelname == "ERROR" and "no disk" in caplog.text
+    assert record.getMessage() == "Could not add the sample controls. The next start tries again"
+    assert not plugin._settings.get_boolean(["presets_loaded"])
+
+
+@pytest.mark.parametrize("current, name", [(None, "none"), (10, "10")])
+def test_a_settings_migration_names_both_versions(caplog, tmp_path, current, name):
+    plugin = make_plugin()
+    plugin.get_plugin_data_folder = lambda: str(tmp_path)
+    plugin._settings.remove = lambda path: None
+    with caplog.at_level(logging.INFO, logger="test"):
+        plugin.on_settings_migrate(11, current)
+    assert logged(caplog)[0] == ("INFO", "Bringing the settings from version %s to 11" % name)
