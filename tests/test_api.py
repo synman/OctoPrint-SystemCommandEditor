@@ -1231,6 +1231,20 @@ def test_run_answers_409_with_the_control_reason_and_runs_nothing_when_the_word_
     assert calls == []
 
 
+def test_run_reads_the_control_state_when_its_read_is_left_out_of_live_updates(monkeypatch):
+    # live false spares the timer only: a run still needs the state its limit is judged against
+    allow(monkeypatch)
+    calls = []
+    entry, devices, _ = gated_boot(GRBL_ALARM_ONLY, None)
+    devices[0]["read"]["live"] = False
+    plugin = make_plugin(system_actions=[entry], devices=devices, plugins={"p": control_plugin(calls, "Idle:0")})
+    with request_context():
+        response = plugin.on_api_command("run", {"action": "boot"})
+    assert response.status_code == 409
+    assert response.get_json() == {"ok": False, "error": "Not available while Grbl is Idle"}
+    assert calls == []
+
+
 def test_run_goes_ahead_when_the_control_word_is_unknown_after_a_read_error(monkeypatch):
     allow(monkeypatch)
     calls = []

@@ -357,13 +357,13 @@ class SystemCommandEditorPlugin(
         return response
 
     def _control_state(self, group):
-        # the control's name and its state word from one live read; the word is None when unknown
+        # the control's name and its state word, read now even when left out of live updates; None when unknown
         name = group
         for device in self._settings.get(["devices"]) or []:
             if device.get("id") == group:
                 name = device.get("name") or group
-        result = self._status([group], True).get(group) or {}
-        if result.get("error") or result.get("skipped"):
+        result = self._status([group], False).get(group) or {}
+        if result.get("error"):
             return name, None
         return name, state_word(result.get("output"))
 
