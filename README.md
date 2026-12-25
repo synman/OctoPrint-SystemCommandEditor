@@ -223,7 +223,7 @@ command says why in a tooltip.
   or the temperatures, has no states and offers no limit. An unknown state never blocks a command. A built-in OctoPrint
   command is never judged by its control's state.
 
-If a limited command is run anyway, the server refuses it and gives the same reason.
+The server refuses it too, with the same reason, unless OctoPrint runs it: a shell or built-in OctoPrint command.
 
 Presets add a limit only where the command cannot work in that state. For example, Better Grbl Support's Home
 runs only when the control is Idle or Alarm, and its Sleep does not run while it is in Sleep. The Pause command

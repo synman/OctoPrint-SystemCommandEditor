@@ -287,7 +287,7 @@ A command that belongs to a control can also depend on the control's state.
 - A state that is unknown never blocks a command. Matching ignores upper and lower case.<!-- proof: adapters.py:233-234, 243-244 -->
 - A built-in OctoPrint command is never judged by its control's state.<!-- proof: settings.jinja2:72 shows the block only when the command is not built in; menu.js:47-52 -->
 
-If you run a limited command anyway, the server refuses it and gives the same reason. `octoprint.log` names the command and the reason.<!-- proof: `_run` and `_refused` in `__init__.py:335-357` -->
+If you run a limited plugin call, G-code, printer action, event or MQTT command anyway, the server refuses it and gives the same reason. `octoprint.log` names the command and the reason. A shell command, a built-in OctoPrint command and a link are limited in the menu only: OctoPrint or your browser runs them, and neither knows the limit.<!-- proof: `_run` and `_refused` in `__init__.py:324-357` answer only entries with a `run` key; menu.js:1093 hands a shell command to OctoPrint's own `triggerCommand` -->
 
 The presets set limits only where the command cannot work in that state. Examples: Pause runs only while printing, Resume only while paused, Home on the Printer control does not run while printing, and Better Grbl Support's Home runs only while the control reads Idle or Alarm.<!-- proof: presets.py:710-716, 725-726, 561-562 -->
 
