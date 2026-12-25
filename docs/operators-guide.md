@@ -1,6 +1,6 @@
 # Operator's Guide
 
-How to build and use controls, readouts, links and sections in the OctoPrint System menu with System Command Editor (SCE) 2.1.0.
+How to build and use controls, readouts, links and sections in the OctoPrint System menu with System Command Editor (SCE) 2.1.1.
 Install it first: [install-guide.md](install-guide.md). Terms are in the [glossary](glossary.md).
 When something goes wrong: [troubleshooting.md](troubleshooting.md). Overview and reference: [README](../README.md).
 

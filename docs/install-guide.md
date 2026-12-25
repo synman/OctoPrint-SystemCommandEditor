@@ -1,6 +1,6 @@
 # Install Guide
 
-How to install, start, upgrade and remove System Command Editor (SCE) 2.1.0.
+How to install, start, upgrade and remove System Command Editor (SCE) 2.1.1.
 Terms used here are defined in the [glossary](glossary.md). Daily use: [operators-guide.md](operators-guide.md). Problems: [troubleshooting.md](troubleshooting.md). Overview: [README](../README.md).
 
 <!-- Proof key. Each fact names its source in a hidden proof note. `__init__.py`, `convert.py` and `presets.py` are in `octoprint_systemcommandeditor/`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. `pyproject.toml` and `README.md` are in the repository root. Lines are from the code beside these docs. -->
@@ -9,7 +9,7 @@ Terms used here are defined in the [glossary](glossary.md). Daily use: [operator
 
 - OctoPrint 1.9 or newer, including 2.0.<!-- proof: README.md:351 -->
 - Python 3.7 or newer, the Python that runs OctoPrint.<!-- proof: `requires-python = ">=3.7,<4"` in pyproject.toml:15; `__plugin_pythoncompat__` in `__init__.py:735` -->
-- Tested: 2.1 on OctoPrint 1.11.8 and 2.0.0rc5. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and 2.0.0rc5.<!-- proof: README.md:351-352 -->
+- Tested: 2.1.1 on OctoPrint 1.11.0 and 2.0.3, and 2.1 on 1.11.8 and 2.0.0rc5. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and 2.0.0rc5.<!-- proof: README.md:351-352 -->
 - Internet access from the OctoPrint host for the Plugin Manager install, or for the `pip` install below.
 - No extra Python packages. The plugin needs `flask` and `pyyaml`, and OctoPrint installs both.<!-- proof: `dependencies` in pyproject.toml:16-19 -->
 

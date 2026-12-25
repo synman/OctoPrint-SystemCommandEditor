@@ -349,7 +349,7 @@ and the bed by name, and the Printer value preset is a starting point for a read
 ## Requirements
 
 OctoPrint 1.9 or newer, including 2.0, on Python 3.7 or newer. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and
-2.0.0rc5. 2.1 was tested on 1.11.8 and 2.0.0rc5.
+2.0.0rc5. 2.1 was tested on 1.11.8 and 2.0.0rc5, and 2.1.1 on 1.11.0 and 2.0.3.
 
 ## Dependencies
 

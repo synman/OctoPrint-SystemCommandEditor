@@ -1,6 +1,6 @@
 # Glossary
 
-Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-guide.md](operators-guide.md). Install and upgrade: [install-guide.md](install-guide.md). Problems: [troubleshooting.md](troubleshooting.md). Overview: [README](../README.md).
+Terms used in the System Command Editor (SCE) 2.1.1 docs. Daily use: [operators-guide.md](operators-guide.md). Install and upgrade: [install-guide.md](install-guide.md). Problems: [troubleshooting.md](troubleshooting.md). Overview: [README](../README.md).
 
 <!-- Proof key. Each fact that states a count, a state, a default or a limit names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py`, `presets.py` and `convert.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from the code beside these docs. -->
 

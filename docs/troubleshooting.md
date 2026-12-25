@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Symptom, cause and fix for System Command Editor (SCE) 2.1.0. Terms are in the [glossary](glossary.md). Daily use: [operators-guide.md](operators-guide.md). Install and upgrade: [install-guide.md](install-guide.md). Overview: [README](../README.md).
+Symptom, cause and fix for System Command Editor (SCE) 2.1.1. Terms are in the [glossary](glossary.md). Daily use: [operators-guide.md](operators-guide.md). Install and upgrade: [install-guide.md](install-guide.md). Overview: [README](../README.md).
 
 <!-- Proof key. Each fact names its source in a hidden proof note. `__init__.py`, `status.py`, `adapters.py` and `presets.py` are in `octoprint_systemcommandeditor/`. `settings.jinja2` is `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2`. `editor.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor.js`. `menu.js` is `octoprint_systemcommandeditor/static/js/systemcommandeditor_menu.js`. Lines are from the code beside these docs. Only symptoms that the code can produce are listed. -->
 
