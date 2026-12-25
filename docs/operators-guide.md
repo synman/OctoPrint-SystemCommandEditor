@@ -389,7 +389,7 @@ __plugin_helpers__ = {
 }
 ```
 
-- A helper that is missing, raises, or returns anything other than a list of strings is ignored.<!-- proof: presets.py:1033-1041 -->
+- A helper that is missing, raises, or returns anything other than a list of strings is ignored. One that raises also writes "The state_values helper of <plugin> failed" to `octoprint.log`.<!-- proof: presets.py:1033-1041 -->
 - Without the helper, SCE uses a built-in list for Better Grbl Support: Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep, Reset and N/A. For any other plugin the picker is a text box.<!-- proof: `STATE_LISTS` in presets.py:1016-1018, 1057-1065 -->
 - The word a control reports is the first line of its read text, cut at the first `:` and trimmed.<!-- proof: `state_word` in adapters.py:193-201 -->
 

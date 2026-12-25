@@ -293,9 +293,9 @@ The plugin writes to `octoprint.log`:
 - its settings steps, its first-start changes and the conversion from 1.x
 
 To see every request and every read as well, set `octoprint.plugins.systemcommandeditor` to DEBUG under
-**Settings > Logging**. No restart is needed. The plugin never logs what a command runs or sends, or the text a read
-answers, since these can hold a password. The one exception is the state word in a refusal, such as
-`Not available while Lamp is off`.
+**Settings > Logging**. No restart is needed. The plugin itself never logs what a command runs or sends, or the text a
+read answers, since these can hold a password. A refusal does name the state word, such as `Not available while Lamp is
+off`. An error another plugin raises is logged as that plugin wrote it, so read those lines before you share the log.
 
 ## Upgrading from 1.x
 

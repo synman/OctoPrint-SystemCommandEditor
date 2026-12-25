@@ -192,7 +192,7 @@ The menu row stays blank until the Format is fixed.<!-- proof: `_values_text` in
 **Cause:** the control reads a number, such as the job's progress or a temperature, so it has no states. A control with no read and no status command offers none either.<!-- proof: `state_list` in presets.py:1053-1056; editor.js:273-277, 281-283 -->
 **Fix:** none needed. Use a printer-state limit instead.
 
-If the control is a plugin read and the plugin has no `state_values` helper, the picker is a text box. Type the state words, split by commas.<!-- proof: presets.py:1063-1065; settings.jinja2:92-94; editor.js:195-213 -->
+If the control is a plugin read and the plugin has no `state_values` helper, the picker is a text box. Type the state words, split by commas. A helper that fails counts as none, and `octoprint.log` says "The state_values helper of <plugin> failed", with the error. Better Grbl Support then shows its built-in list.<!-- proof: presets.py:1063-1065; settings.jinja2:92-94; editor.js:195-213 -->
 
 ## The presets dialog
 
@@ -205,7 +205,7 @@ If the control is a plugin read and the plugin has no `state_values` helper, the
 
 ## Live updates make a TP-Link plug reset
 
-**Cause:** TP-Link Smartplug before 2.0.4 opens a new connection for every read. An HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:328-329; not checked in code -->
+**Cause:** TP-Link Smartplug before 2.0.4 opens a new connection for every read. An HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:343-344; not checked in code -->
 **Fix:** update TP-Link Smartplug to 2.0.4 or later. Or untick **Include in live updates** on the plug's control.<!-- proof: `_status` in `__init__.py:230-232` -->
 
 ## The menu feels slow, or the server is busy
@@ -218,7 +218,7 @@ If the control is a plugin read and the plugin has no `state_values` helper, the
 **Symptom:** after an upgrade from 1.x, `octoprint.log` says "Not converting system commands: the result would hold fewer commands than system.actions".<!-- proof: `__init__.py:663-668` -->
 
 **Cause:** the merged list would have been shorter than what OctoPrint already has, so SCE wrote nothing. The plugin's old copy is left in place.<!-- proof: `__init__.py:663-669` -->
-**Fix:** your existing commands are untouched. The backup file is in the plugin's data folder, `data/systemcommandeditor/` in OctoPrint's base folder, named `pre-2.0-backup-<date>.yaml`. It holds the two lists, `system_actions` and `plugin_actions`. Re-create what you need from it.<!-- proof: `__init__.py:659, 688-697`; README.md:293 --> See the [install guide](install-guide.md#upgrade-from-1x).
+**Fix:** your existing commands are untouched. The backup file is in the plugin's data folder, `data/systemcommandeditor/` in OctoPrint's base folder, named `pre-2.0-backup-<date>.yaml`. It holds the two lists, `system_actions` and `plugin_actions`. Re-create what you need from it.<!-- proof: `__init__.py:659, 688-697`; README.md:308 --> See the [install guide](install-guide.md#upgrade-from-1x).
 
 ## The log says "Could not save a backup"
 

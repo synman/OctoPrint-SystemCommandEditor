@@ -7,9 +7,9 @@ Terms used here are defined in the [glossary](glossary.md). Daily use: [operator
 
 ## Prerequisites
 
-- OctoPrint 1.9 or newer, including 2.0.<!-- proof: README.md:336 -->
+- OctoPrint 1.9 or newer, including 2.0.<!-- proof: README.md:351 -->
 - Python 3.7 or newer, the Python that runs OctoPrint.<!-- proof: `requires-python = ">=3.7,<4"` in pyproject.toml:15; `__plugin_pythoncompat__` in `__init__.py:735` -->
-- Tested: 2.1 on OctoPrint 1.11.8 and 2.0.0rc5. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and 2.0.0rc5.<!-- proof: README.md:336-337 -->
+- Tested: 2.1 on OctoPrint 1.11.8 and 2.0.0rc5. 2.0 was tested on 1.9.3, 1.10.3, 1.11.8 and 2.0.0rc5.<!-- proof: README.md:351-352 -->
 - Internet access from the OctoPrint host for the Plugin Manager install, or for the `pip` install below.
 - No extra Python packages. The plugin needs `flask` and `pyyaml`, and OctoPrint installs both.<!-- proof: `dependencies` in pyproject.toml:16-19 -->
 
@@ -29,7 +29,7 @@ OctoPrint's Plugin Manager labels are OctoPrint's own and are not checked agains
 2. Search for **System Command Editor** and click **Install**.
    Or paste this URL in **...from URL** and click **Install**:
    `https://github.com/synman/OctoPrint-SystemCommandEditor/archive/master.zip`
-<!-- proof: README.md:352-356 -->
+<!-- proof: README.md:367-371 -->
 3. Restart OctoPrint when the Plugin Manager asks.
 
 Or install with the Python that runs OctoPrint:
@@ -38,7 +38,7 @@ Or install with the Python that runs OctoPrint:
 pip install https://github.com/synman/OctoPrint-SystemCommandEditor/archive/master.zip
 ```
 
-<!-- proof: README.md:354-356 --> Use the virtual environment that runs OctoPrint, then restart OctoPrint the way your system does.
+<!-- proof: README.md:369-371 --> Use the virtual environment that runs OctoPrint, then restart OctoPrint the way your system does.
 
 ## What the first start does
 
@@ -61,7 +61,7 @@ Everything it adds can be removed in **Settings > Plugins > System Command Edito
 
 ## Upgrade from 1.x
 
-Versions before 2.0 kept a second copy of the commands in the plugin's own settings and copied it back over `system.actions` on every start.<!-- proof: README.md:287-289 -->
+Versions before 2.0 kept a second copy of the commands in the plugin's own settings and copied it back over `system.actions` on every start.<!-- proof: README.md:302-304 -->
 
 On the first start after the upgrade, SCE converts your commands in place, once:
 
@@ -74,7 +74,7 @@ On the first start after the upgrade, SCE converts your commands in place, once:
 ### The backup file
 
 - Name: `pre-2.0-backup-<YYYYMMDD-HHMMSS>.yaml`.<!-- proof: `__init__.py:688-690` -->
-- Folder: the plugin's data folder, which is `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: `get_plugin_data_folder()` in `__init__.py:689`; README.md:293 -->
+- Folder: the plugin's data folder, which is `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: `get_plugin_data_folder()` in `__init__.py:689`; README.md:308 -->
 - Contents: two keys, `system_actions` and `plugin_actions`.<!-- proof: `__init__.py:693-697` -->
 - It is written only when at least one of the two lists has something in it.<!-- proof: `__init__.py:686-687` -->
 - If the file cannot be written, the log says "Could not save a backup of the system commands to <path>" and the conversion goes on.<!-- proof: `__init__.py:700-701` -->
@@ -108,22 +108,22 @@ The plugin's settings carry a version number, now 11. On the first start after t
 | 7 | On and Off switch commands with the old default icons get the toggle icons.<!-- proof: `role_icons`, convert.py:152 --> | "Gave the On and Off switch commands the toggle icons" |
 | 8 | Those then get the power icon, green for On and red for Off.<!-- proof: `power_icons`, convert.py:174 --> | "Gave the On and Off switch commands the power icon in green and red" |
 | 9 | MQTT publish commands are saved as non-retained.<!-- proof: `retained_publish`, convert.py:196 --> | "Made the MQTT publish commands non-retained" |
-| 10 | Job progress controls with no Format get `{value:.0f}%`.<!-- proof: `progress_format`, convert.py:220; README.md:318 --> | "Gave the job progress controls the percent format" |
+| 10 | Job progress controls with no Format get `{value:.0f}%`.<!-- proof: `progress_format`, convert.py:220; README.md:333 --> | "Gave the job progress controls the percent format" |
 | 11 | Printer readouts (job progress and temperatures) move to the named printer values.<!-- proof: `printer_values_formats`, convert.py:310 --> | "Moved the printer readouts to the named printer values" |
 
 <!-- proof for the log lines: `__init__.py:579, 587, 595, 603, 611, 619, 629, 641, 653` -->
 
 Version 2 is the conversion from 1.x above. A saved version of 2 or higher skips it.<!-- proof: `current < 2` in `__init__.py:552` -->
 
-Version 11 rewrites a Format that names `{value}`, `{actual}` or `{target}` to the matching printer value, such as `{progress:.0f}%`. A control whose Format names anything else is left as it is.<!-- proof: README.md:319-322; `printer_values_formats` in convert.py:310-327 -->
+Version 11 rewrites a Format that names `{value}`, `{actual}` or `{target}` to the matching printer value, such as `{progress:.0f}%`. A control whose Format names anything else is left as it is.<!-- proof: README.md:334-337; `printer_values_formats` in convert.py:310-327 -->
 
 ### Live updates are on by default
 
-Live updates default to on, at 5 seconds.<!-- proof: `get_settings_defaults` in `__init__.py:171-172` --> This is a default, not a step, and nothing is logged for it. OctoPrint does not save a value equal to its default, so an install that had live updates off gets them on at the upgrade.<!-- proof: README.md:324-326 --> Each update runs every status command on the server. To turn them off, untick **Update control states and readouts while the System menu is open** and click **Save**.<!-- proof: `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2:167` -->
+Live updates default to on, at 5 seconds.<!-- proof: `get_settings_defaults` in `__init__.py:171-172` --> This is a default, not a step, and nothing is logged for it. OctoPrint does not save a value equal to its default, so an install that had live updates off gets them on at the upgrade.<!-- proof: README.md:339-341 --> Each update runs every status command on the server. To turn them off, untick **Update control states and readouts while the System menu is open** and click **Save**.<!-- proof: `octoprint_systemcommandeditor/templates/systemcommandeditor_settings.jinja2:167` -->
 
 ### TP-Link Smartplug and live updates
 
-Live updates with TP-Link Smartplug need TP-Link Smartplug 2.0.4 or later. Earlier versions open a new connection for every read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:328-329; not checked in code --> If your plug misbehaves, update that plugin, or untick **Include in live updates** on the plug's control.
+Live updates with TP-Link Smartplug need TP-Link Smartplug 2.0.4 or later. Earlier versions open a new connection for every read, and an HS103 was seen resetting 6 of 15 connects made 1 second apart.<!-- proof: README.md:343-344; not checked in code --> If your plug misbehaves, update that plugin, or untick **Include in live updates** on the plug's control.
 
 ### Upgrade in the usual way
 

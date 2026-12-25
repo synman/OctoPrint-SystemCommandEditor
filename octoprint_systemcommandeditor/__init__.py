@@ -181,9 +181,9 @@ class SystemCommandEditorPlugin(
     def get_api_commands(self):
         return {"status": ["ids"], "presets": [], "run": ["action"], "states": [], "values": [], "preview": ["format"], "offers": [], "reading": ["device"]}
 
-    # Log lines name a command or control by its id, with the same error or reason the page shows. They never carry
-    # what it runs or sends, or the text a read answers beyond a state word: any of those can hold a secret. OctoPrint
-    # itself logs every 403, 404 and 409 as a warning with its path, so a refusal here only adds the reason.
+    # Log lines name a command or control by its id, with the error or reason the page shows, never what it runs or
+    # sends, or a read's text beyond a state word: those can hold a secret. An error another plugin raises is logged as
+    # it wrote it. OctoPrint itself logs every 403, 404 and 409 with its path, so a refusal here only adds the reason.
 
     def on_api_command(self, command, data):
         if not Permissions.SYSTEM.can():

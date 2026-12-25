@@ -135,7 +135,7 @@ Terms used in the System Command Editor (SCE) 2.1.0 docs. Daily use: [operators-
 | **Settings step** | A change OctoPrint runs once for each version the saved settings are behind. Each logs a line when it changes something.<!-- proof: `on_settings_migrate` in `__init__.py:550-571` --> |
 | **Conversion (1.x to 2.0)** | The one-time merge of the plugin's old copy of the commands into `system.actions`.<!-- proof: `_convert_legacy_commands` in `__init__.py:655-683` --> |
 | **Backup file** | `pre-2.0-backup-<YYYYMMDD-HHMMSS>.yaml` in the plugin's data folder, written before the conversion. Holds `system_actions` and `plugin_actions`.<!-- proof: `__init__.py:688-697` --> |
-| **Plugin data folder** | `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: README.md:293; `get_plugin_data_folder` in `__init__.py:689` --> |
+| **Plugin data folder** | `data/systemcommandeditor/` in OctoPrint's base folder.<!-- proof: README.md:308; `get_plugin_data_folder` in `__init__.py:689` --> |
 | **`octoprint.log`** | OctoPrint's log. SCE writes its settings steps, first-start changes, conversion report, runs and read faults there. See [What it logs](../README.md#what-it-logs).<!-- proof: `self._logger` calls in `__init__.py` --> |
 | **System permission** | The OctoPrint permission the plugin's API requires.<!-- proof: `__init__.py:189-191, 507-509` --> |
 | **Settings permission** | The OctoPrint permission needed to test a reading, and for the editor to stage its changes for saving.<!-- proof: `__init__.py:197-199`; editor.js:1761 --> |
