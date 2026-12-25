@@ -1901,6 +1901,18 @@ def gaps_of(times):
     return [round(later - earlier, 2) for earlier, later in zip(times, times[1:])]
 
 
+# saved live_interval -> the delay in milliseconds the editor's refresh must use (same table as the menu probe)
+LIVE_INTERVAL_ROWS = [(2, 2000), ("2", 2000), (0, 5000), ("", 5000), (None, 5000), ("abc", 5000),
+                      (-3, 1000), (0.2, 1000), (3600, 3600000), (99999, 3600000)]
+
+# sets each typed value on the observable itself (no number box), then reads the editor's refresh period for it
+REFRESH_MS_ROWS = """(rows) => {
+    const vm = ko.dataFor(document.querySelector('#settings_plugin_systemcommandeditor'));
+    const setting = vm.settingsViewModel.settings.plugins.systemcommandeditor.live_interval;
+    return rows.map((value) => { setting(value); return vm.refreshMs(); });
+}"""
+
+
 def live_interval_checks():
     """The status timeout box shows 10 and the cut line shows under Reads now. Then one live interval of 2 seconds
     sets how often a live plugin read and the printer values are read again: about every 2 seconds, not every 3.
@@ -1937,6 +1949,13 @@ def live_interval_checks():
     check("the live interval box stops at 3600 and its help says 1 to 3600 seconds",
           interval_max == "3600" and "1 to 3600 seconds" in interval_help,
           "max=%r help=%r" % (interval_max, interval_help))
+    try:
+        read = page.evaluate(REFRESH_MS_ROWS, [value for value, _ in LIVE_INTERVAL_ROWS])
+    finally:
+        set_live_interval("3")
+    wrong = [(value, want, got) for (value, want), got in zip(LIVE_INTERVAL_ROWS, read) if got != want]
+    check("the editor's refresh time stays between 1 second and 1 hour for any typed interval", not wrong,
+          "wrong (value, wanted ms, got ms)=%s" % wrong)
     try:
         set_live_interval("2")
         show_editor({"id": "live_two", "type": "readout", "name": "Reads plugin",

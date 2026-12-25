@@ -441,6 +441,43 @@ SELECTOR_OPEN = """() => {
     return !!list && getComputedStyle(list).display !== 'none';
 }"""
 
+# saved live_interval -> the delay in milliseconds the menu's live timer must ask for (same table as the editor probe)
+LIVE_INTERVAL_ROWS = [(2, 2000), ("2", 2000), (0, 5000), ("", 5000), (None, 5000), ("abc", 5000),
+                      (-3, 1000), (0.2, 1000), (3600, 3600000), (99999, 3600000)]
+
+# records each timer the menu asks for: the menu's live callback names its navbar, and the real id is returned
+WRAP_SET_INTERVAL = """() => {
+    window.__sceRealSetInterval = window.setInterval;
+    window.__sceLiveTimers = [];
+    window.setInterval = function (fn, delay, ...rest) {
+        const id = window.__sceRealSetInterval.call(window, fn, delay, ...rest);
+        if (String(fn).includes("navbar_systemmenu")) window.__sceLiveTimers.push([delay, id]);
+        return id;
+    };
+    return true;
+}"""
+
+RESTORE_SET_INTERVAL = """() => {
+    if (window.__sceRealSetInterval) window.setInterval = window.__sceRealSetInterval;
+    return true;
+}"""
+
+# the real printer's socket overwrites a faked printing state while a simulator is connected, so its feeds are stubbed
+STUB_PRINTER_FEEDS = """() => {
+    const p = window.__sceProbePrinter;
+    window.__sceProbeFeeds = {current: p.fromCurrentData, history: p.fromHistoryData};
+    p.fromCurrentData = () => {};
+    p.fromHistoryData = () => {};
+    return true;
+}"""
+
+RESTORE_PRINTER_FEEDS = """() => {
+    const p = window.__sceProbePrinter;
+    p.fromCurrentData = window.__sceProbeFeeds.current;
+    p.fromHistoryData = window.__sceProbeFeeds.history;
+    return true;
+}"""
+
 
 def open_menu():
     if not page.evaluate(MENU_OPEN):
@@ -740,6 +777,7 @@ def run_probe():
         # M. printing disables the conditioned button and its title says why
         found = page.evaluate(FIND_PRINTER)
         if found:
+            page.evaluate(STUB_PRINTER_FEEDS)
             page.evaluate(PROCESS_PRINTING)
         disabled = page.locator(
             'li.sce-device[data-device-id="laser"] button[title="Not available while printing"]')
@@ -761,6 +799,8 @@ def run_probe():
         check("a link a printer when disables is grayed while printing and its click opens nothing",
               busy_class is not None and "disabled" in busy_class and len(page.context.pages) == pages_before,
               "class=%r pages=%d->%d" % (busy_class, pages_before, len(page.context.pages)))
+        if found:
+            page.evaluate(RESTORE_PRINTER_FEEDS)   # M2 is the last check that needs the faked printing state
 
         # N. re-render leaves no duplicate nodes
         before = count_added()
@@ -1048,6 +1088,34 @@ def run_probe():
               shown_before == "Off" and shown_held == "Off" and released == ["on"] and shown_after == "On",
               "before=%r held=%r released=%s after=%r runs=%s" % (
                   shown_before, shown_held, released, shown_after, calls[n1:] + plugin_runs[p1:]))
+
+        # Q. the menu's live timer waits between 1 second and 1 hour for any saved live_interval. The menu view model
+        #    is not bound to any element, so each row reloads the page to read the saved value afresh
+        saved_interval, saved_live = options["live_interval"], options["live_updates"]
+        asked = []
+        q_started = time.time()
+        try:
+            options["live_updates"] = True
+            for value, want in LIVE_INTERVAL_ROWS:
+                options["live_interval"] = value
+                page.reload(wait_until="domcontentloaded")
+                wait_until(lambda: page.evaluate(
+                    "() => document.querySelectorAll('li.sce-device').length === %d" % len(DRAWN)), 10)
+                page.evaluate(WRAP_SET_INTERVAL)
+                open_menu()
+                pump(150)
+                timers = page.evaluate("() => window.__sceLiveTimers")
+                page.evaluate(RESTORE_SET_INTERVAL)
+                asked.append((value, want, timers))
+        finally:
+            page.evaluate(RESTORE_SET_INTERVAL)
+            options["live_interval"], options["live_updates"] = saved_interval, saved_live
+        print("live timer rows ran in %.1f s" % (time.time() - q_started), flush=True)
+        wrong = [(value, want, timers) for value, want, timers in asked
+                 if len(timers) != 1 or timers[0][0] != want or not isinstance(timers[0][1], int)]
+        check("the menu's live timer stays between 1 second and 1 hour for any saved interval",
+              len(asked) == len(LIVE_INTERVAL_ROWS) and not wrong, "wrong=%s" % json.dumps(wrong))
+
         options["live_updates"] = prev_live
 
         browser.close()
